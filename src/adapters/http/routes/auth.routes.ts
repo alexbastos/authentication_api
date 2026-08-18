@@ -2,6 +2,7 @@
 
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { AuthController } from '../controllers/auth.controller.js';
+import { Type } from '@sinclair/typebox';
 import {
   LoginBodySchema,
   TokenResponseSchema,
