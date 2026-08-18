@@ -92,6 +92,23 @@ export function registerAuthRoutes(
     handler: controller.verifyEmail.bind(controller),
   });
 
+  // ─── GET /authentication_api/api/v1/auth/verify-email ─────────────────────────
+  app.get('/authentication_api/api/v1/auth/verify-email', {
+    schema: {
+      tags: ['Auth', 'Email Verification'],
+      summary: 'Verify user email (Link click)',
+      description: 'Confirms the user email address directly from the browser by clicking the link. Returns HTML.',
+      querystring: Type.Object({
+        token: Type.String(),
+      }),
+      response: {
+        200: Type.String({ description: 'HTML success message' }),
+        400: Type.String({ description: 'HTML error message' }),
+      },
+    },
+    handler: controller.verifyEmailGet.bind(controller),
+  });
+
   // ─── POST /authentication_api/api/v1/auth/resend-verification ──────────────────────────
   app.post('/authentication_api/api/v1/auth/resend-verification', {
     config: {

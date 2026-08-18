@@ -6,13 +6,17 @@
 import type { IEmailService } from '../../application/ports/email.port.js';
 
 export class ConsoleEmailService implements IEmailService {
+  private readonly appUrl = process.env.APP_URL || 'http://localhost:3000';
+
   async sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
+    const link = `${this.appUrl}/authentication_api/api/v1/auth/verify-email?token=${token}`;
     const line = '═'.repeat(60);
     console.log(`\n${line}`);
     console.log('[EMAIL] 📧 Verificação de Conta');
     console.log(`Para: ${to} (${name})`);
     console.log(`Assunto: Confirme seu endereço de e-mail`);
     console.log(`Token: ${token}`);
+    console.log(`Link: ${link}`);
     console.log(`[Dica] No frontend, chame: POST /authentication_api/api/v1/auth/verify-email { token: "<token>" }`);
     console.log(`${line}\n`);
   }

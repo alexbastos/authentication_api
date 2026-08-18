@@ -14,7 +14,7 @@ export class AwsSesEmailService implements IEmailService {
   }
 
   async sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
-    const link = `${this.appUrl}/verify-email?token=${token}`;
+    const link = `${this.appUrl}/authentication_api/api/v1/auth/verify-email?token=${token}`;
     
     const command = new SendEmailCommand({
       Source: this.sourceEmail,

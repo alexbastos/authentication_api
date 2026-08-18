@@ -119,6 +119,57 @@ export class AuthController {
     return reply.status(200).send(result);
   }
 
+  async verifyEmailGet(request: FastifyRequest<{ Querystring: { token: string } }>, reply: FastifyReply) {
+    try {
+      await this.verifyEmailUC.execute({
+        token: request.query.token,
+      });
+
+      reply.type('text/html');
+      return reply.send(`
+        <html>
+          <head>
+            <title>E-mail Verificado</title>
+            <style>
+              body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #f3f4f6; margin: 0; }
+              .card { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
+              h1 { color: #10b981; margin-top: 0; }
+              p { color: #4b5563; margin-bottom: 0; }
+            </style>
+          </head>
+          <body>
+            <div class="card">
+              <h1>E-mail Verificado! ✅</h1>
+              <p>Sua conta foi ativada com sucesso.</p>
+              <p>Você já pode fechar esta aba e retornar ao aplicativo para fazer login.</p>
+            </div>
+          </body>
+        </html>
+      `);
+    } catch (error: any) {
+      reply.type('text/html').code(400);
+      return reply.send(`
+        <html>
+          <head>
+            <title>Erro na Verificação</title>
+            <style>
+              body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #f3f4f6; margin: 0; }
+              .card { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
+              h1 { color: #ef4444; margin-top: 0; }
+              p { color: #4b5563; margin-bottom: 0; }
+            </style>
+          </head>
+          <body>
+            <div class="card">
+              <h1>Erro na Verificação ❌</h1>
+              <p>${error.message || 'Token inválido ou expirado.'}</p>
+            </div>
+          </body>
+        </html>
+      `);
+    }
+  }
+
   async resendVerification(request: FastifyRequest<{ Body: ResendVerificationBody }>, reply: FastifyReply) {
     const result = await this.resendVerificationEmailUC.execute({
       email: request.body.email,
