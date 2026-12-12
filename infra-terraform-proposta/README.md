@@ -53,7 +53,7 @@ modules/
   redis/            ElastiCache com TLS e auth token
   alb-waf/          ALB, listeners, WAF e logs do WAF
   ecs-service/      serviço Fargate genérico (API ou worker) + task de migração + autoscaling
-  ecr/              repositórios com tag imutável e scan
+  ecr/              repositórios com tag imutável e scan (retenção de 60 imagens = 30 versões, pois cada versão publica runtime + `-migrator`)
   ses/              identidades por domínio remetente, DKIM, MAIL FROM, configuration set
   billing-messaging/ SQS + DLQ + EventBridge + arquivo de eventos
   alarms/           SNS + alarmes (5xx, p95, unhealthy, RDS, DLQ, idade da fila)
@@ -95,20 +95,20 @@ O que os testes verificam:
    terraform apply homolog.tfplan
    ```
    No primeiro apply, as tasks ECS **não sobem** até a imagem e os segredos existirem. Isso é esperado.
-4. **Imagem:** `scripts/build-images.sh` (padrão `linux/arm64`) gera duas imagens: a de runtime `<repo>:<tag>` e a de migração `<repo>:<tag>-migrator`. Envie ambas para `ecr_repositories["plataforma/auth-api"]` com a tag de `auth_image_tag` (a task de migração usa o sufixo `-migrator`). Ou ajuste `cpu_architecture = "X86_64"`.
+4. **Imagem:** `scripts/build-images.sh` (padrão `linux/arm64`) gera duas imagens: a de runtime `<repo>:<tag>` e a de migração `<repo>:<tag>-migrator`. Envie ambas para `ecr_repositories["plataforma/auth-api"]` com a tag de `auth_image_tag` (a task de migração usa o sufixo `-migrator`). A task de migração recebe apenas o segredo `DATABASE_URL` (menor privilégio). Ou ajuste `cpu_architecture = "X86_64"`.
 5. **Preencher segredos** (fora do state):
    ```bash
    # Credenciais geradas pelo RDS
    aws secretsmanager get-secret-value --secret-id "$(terraform output -raw auth_db_master_secret_arn)" --query SecretString --output text
    # Montar a URL (proxy ou instância; sslmode obrigatório pelo force_ssl)
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/database-url \
-     --secret-string "postgresql://<user>:<senha-url-encoded>@$(terraform output -raw auth_db_endpoint):5432/authentication?sslmode=verify-full&sslrootcert=<caminho-do-bundle-RDS>&connection_limit=5"
+     --secret-string "postgresql://<user>:<senha-url-encoded>@$(terraform output -raw auth_db_endpoint):5432/authentication?sslmode=require&connection_limit=5"
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/jwt-private-key --secret-string file://keys/private.pem
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/jwt-public-key  --secret-string file://keys/public.pem
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/data-encryption-key --secret-string "$(openssl rand -hex 32)"
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/google-client-secret --secret-string '...'
    ```
-   A stack define `REQUIRE_DATASTORE_TLS=true`: a app só sobe se `REDIS_TLS=true` e a `DATABASE_URL` tiver `sslmode` em `require`, `verify-ca` ou `verify-full`. `verify-full` valida o certificado do RDS (exige o bundle de CA na imagem); `require` apenas criptografa, sem validar o servidor, e é o mínimo aceito. `data-encryption-key` (64 hex) é obrigatória em produção; guarde-a com cuidado, pois perdê-la torna ilegíveis os dados já criptografados.
+   A stack define `REQUIRE_DATASTORE_TLS=true`: a app só sobe se `REDIS_TLS=true` e a `DATABASE_URL` tiver `sslmode=require` (todas as ocorrências de `sslmode`; o Prisma 6 só suporta `disable`, `prefer` e `require`, e `verify-ca`/`verify-full` caem silenciosamente em `prefer`). `require` criptografa, mas não valida o servidor: validar o certificado exige `sslcert=<bundle RDS>&sslaccept=strict` e o bundle de CA do RDS dentro da imagem, o que é um follow-up e não faz parte da E0. `data-encryption-key` (64 hex) é obrigatória em produção; guarde-a com cuidado, pois perdê-la torna ilegíveis os dados já criptografados.
 
    Recomendação: criar um usuário de aplicação no Postgres (sem privilégio de superusuário) e usar esse usuário na `DATABASE_URL`, deixando o master só para administração.
 6. **Migração** (antes de cada deploy com mudança de schema):
@@ -141,6 +141,8 @@ scripts/e0-gate.sh --env homolog --api-domain <api_domain>
 # opções: --cluster <nome> --billing-db-endpoint <host> --auth-db-endpoint <host> --skip-waf   (veja --help)
 ```
 O script confere: (1) `terraform plan -detailed-exitcode` sem diferenças, (2) `/health/authentication_api` = 200, (3) a task `auth-api` **não** alcança o banco da cobrança na porta 5432 (sonda `node` via ECS Exec, com controle positivo no banco da auth; sem endpoint da cobrança o teste é pulado), (4) rate limit do WAF (600 requisições inválidas ao login; baseline não pode ser 403 e a rajada deve conter ao menos um `403`). Cada checagem imprime `PASS`/`FAIL`/`SKIP` e o código de saída é ≠ 0 se houver `FAIL`. Requer `terraform`, `aws`, `curl` (`hey` opcional) e o `session-manager-plugin`.
+
+O portão é pensado para **homolog**: com `--env prod` o ECS Exec fica desabilitado e a checagem de isolamento é registrada como `SKIP` (validar em homolog). As regras de taxa do WAF agem com atraso: se a checagem do WAF der `FAIL`, aguarde cerca de 1 a 2 minutos e rode de novo.
 
 Também conferir no CloudWatch: alarmes criados, flow logs com o `REJECT` do teste de isolamento e métricas do WAF.
 

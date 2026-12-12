@@ -202,8 +202,11 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `DATABASE_URL_DOCKER` | Connection string usada pelos containers (`postgres` como host) | - |
 | `REDIS_HOST` | Host do Redis | `localhost` |
 | `REDIS_PORT` | Porta do Redis | `6379` |
-| `JWT_PRIVATE_KEY_PATH` | Caminho da chave privada RSA | `./keys/private.pem` |
-| `JWT_PUBLIC_KEY_PATH` | Caminho da chave pública RSA | `./keys/public.pem` |
+| `JWT_PRIVATE_KEY` | Chave privada RSA em PEM (aceita `\n` literal). Informe junto com `JWT_PUBLIC_KEY` (ambas ou nenhuma); tem precedência sobre `JWT_PRIVATE_KEY_PATH` | - |
+| `JWT_PUBLIC_KEY` | Chave pública RSA em PEM (aceita `\n` literal). Informe junto com `JWT_PRIVATE_KEY` | - |
+| `JWT_PRIVATE_KEY_PATH` | Caminho da chave privada RSA (usado se `JWT_PRIVATE_KEY` não for definida) | `./keys/private.pem` |
+| `JWT_PUBLIC_KEY_PATH` | Caminho da chave pública RSA (usado se `JWT_PUBLIC_KEY` não for definida) | `./keys/public.pem` |
+| `REQUIRE_DATASTORE_TLS` | Exige `REDIS_TLS=true` e `DATABASE_URL` com `sslmode=require` (Prisma não suporta `verify-ca`/`verify-full`) | `false` |
 | `JWT_ACCESS_TOKEN_EXPIRY` | TTL do access token | `15m` |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | TTL do refresh token (dias) | `7` |
 | `JWT_ISSUER` | Emissor do JWT | `authentication-api` |
@@ -625,20 +628,15 @@ docker build -t authentication-api -f docker/Dockerfile .
 O build gera duas imagens por versão: `<repo>:<tag>` (target `runner`, apenas `node dist/server.js`, sem migração no start) e `<repo>:<tag>-migrator` (target `migrator`, executa `prisma migrate deploy` como task one-off no ECS). As imagens são ARM64 (Graviton) por padrão e as tags são imutáveis (`latest` é recusada):
 
 ```bash
-scripts/build-images.sh --repo <account>.dkr.ecr.<region>.amazonaws.com/authentication-api --tag <tag> --push
+scripts/build-images.sh --repo <account>.dkr.ecr.<region>.amazonaws.com/plataforma/auth-api --tag <tag> --push
 ```
 
 ### Deploy no AWS ECS Fargate
 
-1. **Push para ECR:**
-   ```bash
-   aws ecr get-login-password | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com
-   docker tag authentication-api:latest <account>.dkr.ecr.<region>.amazonaws.com/authentication-api:latest
-   docker push <account>.dkr.ecr.<region>.amazonaws.com/authentication-api:latest
-   ```
+1. **Provisionamento e imagens:** siga os passos de provisionamento em [`infra-terraform-proposta/README.md`](infra-terraform-proposta/README.md) e publique as imagens (runtime e `-migrator`, tags imutáveis) com `scripts/build-images.sh` no repositório do output `ecr_repositories["plataforma/auth-api"]`.
 
-2. **Task Definition** — configure:
-   - Image: `<ecr-url>/authentication-api:latest`
+2. **Task Definition (gerada pelo Terraform)** — configure:
+   - Image: `<ecr_repositories["plataforma/auth-api"]>:<tag>`
    - CPU: 256 (0.25 vCPU) ou 512
    - Memory: 512 MB ou 1024 MB
    - Port Mapping: 3000
