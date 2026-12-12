@@ -191,3 +191,41 @@ run "prod_requires_valid_environment_name" {
 
   expect_failures = [var.environment]
 }
+
+run "product_registry_defaults_reach_auth_api" {
+  command = plan
+
+  assert {
+    condition     = local.auth_environment["DEFAULT_PRODUCT_ID"] == "vetorthoplan" && local.auth_environment["PRODUCT_ENTRY_ENFORCEMENT"] == "observe"
+    error_message = "DEFAULT_PRODUCT_ID e PRODUCT_ENTRY_ENFORCEMENT devem chegar à auth-api com os defaults."
+  }
+
+  assert {
+    condition     = !contains(keys(local.auth_environment), "AUTH_PRODUCTS")
+    error_message = "AUTH_PRODUCTS não deve ser definido quando auth_products é vazio."
+  }
+}
+
+run "product_registry_custom_values" {
+  command = plan
+
+  variables {
+    auth_products             = "{\"vetorthoplan\":{\"audience\":\"vet-api\",\"name\":\"Vet\"}}"
+    product_entry_enforcement = "enforce"
+  }
+
+  assert {
+    condition     = local.auth_environment["AUTH_PRODUCTS"] == var.auth_products && local.auth_environment["PRODUCT_ENTRY_ENFORCEMENT"] == "enforce"
+    error_message = "AUTH_PRODUCTS e PRODUCT_ENTRY_ENFORCEMENT devem ser repassados."
+  }
+}
+
+run "product_entry_enforcement_rejects_invalid" {
+  command = plan
+
+  variables {
+    product_entry_enforcement = "x"
+  }
+
+  expect_failures = [var.product_entry_enforcement]
+}

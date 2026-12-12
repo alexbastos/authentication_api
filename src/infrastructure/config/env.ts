@@ -90,6 +90,31 @@ const authApplications = z
   })
   .pipe(z.record(z.string().regex(applicationIdPattern), authApplicationEntry));
 
+const productIdPattern = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+
+const authProductEntry = z
+  .object({
+    audience: z.string().trim().min(1).max(255),
+    name: z.string().trim().min(1).max(100),
+    termsVersion: z.string().trim().min(1).max(20).regex(/^[A-Za-z0-9._-]+$/).optional(),
+  })
+  .strict();
+
+// Invalid JSON is reported as an issue and the raw value is never echoed.
+const authProducts = z
+  .string()
+  .default('{}')
+  .transform((value, context) => {
+    if (value.trim() === '') return {};
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'AUTH_PRODUCTS must be valid JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.record(z.string().regex(productIdPattern), authProductEntry));
+
 // Returns [] instead of throwing so the parsed URL (which holds the password) never reaches an error.
 function safeSslmodes(databaseUrl: string): string[] {
   try {
@@ -154,6 +179,12 @@ const envSchema = z.object({
   AUTH_APPLICATIONS: authApplications,
   // Product name used in account e-mails when no applicationId is sent (legacy clients).
   APP_PRODUCT_NAME: z.string().trim().min(1).max(100).default('Sua conta'),
+
+  // Product registry: { "<productId>": { audience, name, termsVersion? } }. Empty = single default product.
+  AUTH_PRODUCTS: authProducts,
+  DEFAULT_PRODUCT_ID: z.string().regex(productIdPattern).default('vetorthoplan'),
+  // observe: legacy calls (no productId) are only logged; enforce: they are rejected.
+  PRODUCT_ENTRY_ENFORCEMENT: z.enum(['observe', 'enforce']).default('observe'),
 
   // Email Configuration
   EMAIL_PROVIDER: z.enum(['console', 'ses']).default('console'),
@@ -257,6 +288,57 @@ const envSchema = z.object({
         path: ['AUTH_APPLICATIONS'],
         message: `Invalid frontend URL configured for application ${applicationId}`,
       });
+    }
+  }
+  {
+    const products = env.AUTH_PRODUCTS ?? {};
+    const productIds = Object.keys(products);
+    const reserved = new Set([env.JWT_AUDIENCE, 'mfa-challenge']);
+    const seen = new Set<string>();
+    for (const [productId, product] of Object.entries(products)) {
+      const audience = product?.audience;
+      if (typeof audience !== 'string') continue;
+      if (reserved.has(audience)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['AUTH_PRODUCTS'],
+          message: `Product ${productId} uses a reserved audience`,
+        });
+      }
+      if (seen.has(audience)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['AUTH_PRODUCTS'],
+          message: `Product ${productId} shares its audience with another product`,
+        });
+      }
+      seen.add(audience);
+    }
+    if (productIds.length === 0 && reserved.has(env.VETORTHOPLAN_AUDIENCE)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['VETORTHOPLAN_AUDIENCE'],
+        message: 'VETORTHOPLAN_AUDIENCE uses a reserved audience',
+      });
+    }
+    if (productIds.length > 0 && !productIds.includes(env.DEFAULT_PRODUCT_ID)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['AUTH_PRODUCTS'],
+        message: 'AUTH_PRODUCTS must contain DEFAULT_PRODUCT_ID',
+      });
+    }
+    const known = new Set(productIds.length > 0 ? productIds : [env.DEFAULT_PRODUCT_ID]);
+    for (const [applicationId, application] of Object.entries(env.AUTH_APPLICATIONS ?? {})) {
+      for (const productId of application?.products ?? []) {
+        if (!known.has(productId)) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['AUTH_APPLICATIONS'],
+            message: `Application ${applicationId} references unknown product ${productId}`,
+          });
+        }
+      }
     }
   }
   if (env.NODE_ENV === 'production' && !env.REDIS_PASSWORD) {

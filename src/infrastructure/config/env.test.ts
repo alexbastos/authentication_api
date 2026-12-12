@@ -298,3 +298,125 @@ describe("parseEnv document versions", () => {
 		expect(issuesFor({ ...base, PRIVACY_VERSION: "v 1<script>" })).toContain("PRIVACY_VERSION");
 	});
 });
+
+describe("parseEnv AUTH_PRODUCTS", () => {
+	const prod = (audience: string, extra: object = {}) => ({
+		audience,
+		name: "Produto",
+		...extra,
+	});
+	const withProducts = (value: unknown, extra: Record<string, string> = {}) => ({
+		...base,
+		AUTH_PRODUCTS: JSON.stringify(value),
+		...extra,
+	});
+	const valid = {
+		vetorthoplan: prod("vet-api"),
+		segundo: prod("segundo-api", { termsVersion: "2026-12" }),
+	};
+
+	it("defaults: no products, default id vetorthoplan, observe", () => {
+		const result = parseEnv(base);
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.AUTH_PRODUCTS).toEqual({});
+			expect(result.data.DEFAULT_PRODUCT_ID).toBe("vetorthoplan");
+			expect(result.data.PRODUCT_ENTRY_ENFORCEMENT).toBe("observe");
+		}
+	});
+
+	it("treats empty string as {}", () => {
+		const result = parseEnv({ ...base, AUTH_PRODUCTS: "" });
+		expect(result.success).toBe(true);
+	});
+
+	it("accepts a valid registry", () => {
+		const result = parseEnv(withProducts(valid, { PRODUCT_ENTRY_ENFORCEMENT: "enforce" }));
+		expect(result.success).toBe(true);
+	});
+
+	it("rejects audience equal to JWT_AUDIENCE", () => {
+		const result = parseEnv(
+			withProducts({ vetorthoplan: prod("authentication-api") }),
+		);
+		expect(result.success).toBe(false);
+	});
+
+	it("rejects audience mfa-challenge", () => {
+		expect(
+			parseEnv(withProducts({ vetorthoplan: prod("mfa-challenge") })).success,
+		).toBe(false);
+	});
+
+	it("rejects duplicated audiences", () => {
+		expect(
+			parseEnv(
+				withProducts({ vetorthoplan: prod("same"), segundo: prod("same") }),
+			).success,
+		).toBe(false);
+	});
+
+	it("rejects AUTH_APPLICATIONS citing an unknown product", () => {
+		const result = parseEnv({
+			...base,
+			AUTH_APPLICATIONS: JSON.stringify({
+				app: {
+					appUrl: "https://a.example",
+					productName: "A",
+					fromAddress: "no-reply@a.example",
+					products: ["inexistente"],
+				},
+			}),
+		});
+		expect(result.success).toBe(false);
+	});
+
+	it("accepts AUTH_APPLICATIONS citing a configured product", () => {
+		const result = parseEnv({
+			...withProducts(valid),
+			AUTH_APPLICATIONS: JSON.stringify({
+				app: {
+					appUrl: "https://a.example",
+					productName: "A",
+					fromAddress: "no-reply@a.example",
+					products: ["segundo"],
+				},
+			}),
+		});
+		expect(result.success).toBe(true);
+	});
+
+	it("rejects AUTH_PRODUCTS without DEFAULT_PRODUCT_ID among keys", () => {
+		expect(parseEnv(withProducts({ segundo: prod("segundo-api") })).success).toBe(false);
+	});
+
+	it("rejects invalid product keys", () => {
+		expect(
+			parseEnv(
+				withProducts({ ...valid, "Bad Key": prod("x-api") }),
+			).success,
+		).toBe(false);
+	});
+
+	it("limits termsVersion to 20 chars", () => {
+		const long = "x".repeat(21);
+		expect(
+			parseEnv(
+				withProducts({ vetorthoplan: prod("vet-api", { termsVersion: long }) }),
+			).success,
+		).toBe(false);
+		expect(
+			parseEnv(
+				withProducts({ vetorthoplan: prod("vet-api", { termsVersion: "x".repeat(20) }) }),
+			).success,
+		).toBe(true);
+	});
+
+	it("rejects invalid JSON", () => {
+		expect(parseEnv({ ...base, AUTH_PRODUCTS: "{nope" }).success).toBe(false);
+	});
+
+	it("rejects invalid PRODUCT_ENTRY_ENFORCEMENT", () => {
+		expect(parseEnv({ ...base, PRODUCT_ENTRY_ENFORCEMENT: "x" }).success).toBe(false);
+	});
+});

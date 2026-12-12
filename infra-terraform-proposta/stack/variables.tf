@@ -119,6 +119,36 @@ variable "privacy_version" {
   }
 }
 
+variable "auth_products" {
+  description = "Registro de produtos (AUTH_PRODUCTS) como string JSON: {\"<id>\":{\"audience\":\"...\",\"name\":\"...\",\"termsVersion\":\"...\"}}. Vazio = produto único default_product_id."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.auth_products == "" || can(jsondecode(var.auth_products))
+    error_message = "auth_products deve ser vazio ou JSON válido."
+  }
+}
+
+variable "default_product_id" {
+  description = "Produto padrão (DEFAULT_PRODUCT_ID); precisa existir em auth_products quando definido."
+  type        = string
+  default     = "vetorthoplan"
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9._-]{0,79}$", var.default_product_id))
+    error_message = "default_product_id deve casar com ^[a-z0-9][a-z0-9._-]{0,79}$."
+  }
+}
+
+variable "product_entry_enforcement" {
+  description = "PRODUCT_ENTRY_ENFORCEMENT: observe (somente registra chamadas legadas sem productId) ou enforce."
+  type        = string
+  default     = "observe"
+  validation {
+    condition     = contains(["observe", "enforce"], var.product_entry_enforcement)
+    error_message = "product_entry_enforcement deve ser observe ou enforce."
+  }
+}
+
 variable "auth_extra_environment" {
   description = "Variáveis não sensíveis adicionais (JWT_ISSUER, ...)."
   type        = map(string)

@@ -36,6 +36,11 @@ auth_max_count = 8
 terms_version   = "2026-12"
 privacy_version = "2026-12"
 
+# Produtos (AUTH_PRODUCTS, JSON). Vazio = produto único "vetorthoplan".
+# auth_products = "{\"vetorthoplan\":{\"audience\":\"vetorthoplan-api\",\"name\":\"VetOrthoPlan\",\"termsVersion\":\"2026-12\"}}"
+default_product_id        = "vetorthoplan"
+product_entry_enforcement = "observe"
+
 auth_extra_environment = {
   JWT_ISSUER = "https://api.exemplo.com.br"
 }

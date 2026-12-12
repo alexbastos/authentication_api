@@ -116,6 +116,8 @@ import { CompleteMfaLoginUseCase } from './application/use-cases/mfa/complete-mf
 import { MfaChallengeService } from './application/services/mfa-challenge.service.js';
 
 // Controllers
+import type { IProductRegistry } from './application/ports/product-registry.port.js';
+import { EnvProductRegistry } from './infrastructure/config/env-product-registry.js';
 import { EnvApplicationRegistry } from './infrastructure/config/env-application-registry.js';
 import { AuthController } from './adapters/http/controllers/auth.controller.js';
 import { UserController } from './adapters/http/controllers/user.controller.js';
@@ -150,6 +152,7 @@ export interface Container {
   oauthController: OAuthController;
   mfaController: MfaController;
   onboardingController: OnboardingController;
+  productRegistry: IProductRegistry;
   orgRepository: PrismaOrganizationRepository;
   completeOnboardingUseCase: CompleteOnboardingUseCase;
 
@@ -431,6 +434,12 @@ export function createContainer(env: Env): Container {
     defaultFromAddress: env.EMAIL_FROM_ADDRESS,
     defaultProductName: env.APP_PRODUCT_NAME,
   });
+  const productRegistry = new EnvProductRegistry({
+    products: env.AUTH_PRODUCTS,
+    defaultProductId: env.DEFAULT_PRODUCT_ID,
+    defaultAudience: env.VETORTHOPLAN_AUDIENCE,
+    defaultName: env.APP_PRODUCT_NAME,
+  });
   const authController = new AuthController(
     authenticateUserUC, authenticateSocialUC, validateTokenUC,
     refreshTokenUC, revokeTokenUC, registerUserUC, tokenManager,
@@ -496,6 +505,7 @@ export function createContainer(env: Env): Container {
     oauthController,
     mfaController,
     onboardingController: new OnboardingController(completeOnboardingUC),
+    productRegistry,
     orgRepository,
     completeOnboardingUseCase: completeOnboardingUC,
     authMiddleware,
