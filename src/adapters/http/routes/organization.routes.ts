@@ -133,7 +133,7 @@ export function registerOrganizationRoutes(
     schema: {
       tags: ['Organizations'],
       summary: 'Invite member',
-      description: 'Sends an invitation to join the organization. Requires OWNER or ADMIN role. Returns the invitation with a plain token for email delivery.',
+      description: 'Sends an invitation to join the organization. Requires OWNER or ADMIN role. Returns the invitation with a plain token for email delivery. Returns 409 INDIVIDUAL_ACCOUNT_RESTRICTED when the organization is an individual (personal) account.',
       params: OrgIdParamsSchema,
       body: InviteMemberBodySchema,
       response: {
@@ -142,6 +142,7 @@ export function registerOrganizationRoutes(
         401: ErrorResponseSchema,
         403: ErrorResponseSchema,
         404: ErrorResponseSchema,
+        409: ErrorResponseSchema,
       },
       security: [{ bearerAuth: [] }],
     },
@@ -156,12 +157,13 @@ export function registerOrganizationRoutes(
     schema: {
       tags: ['Organizations'],
       summary: 'Accept invitation',
-      description: 'Accepts an organization invitation using the token received via email. The authenticated user is added as a member with the invited role.',
+      description: 'Accepts an organization invitation using the token received via email. The authenticated user is added as a member with the invited role. Returns 409 INDIVIDUAL_ACCOUNT_RESTRICTED when the organization is an individual (personal) account.',
       body: AcceptInvitationBodySchema,
       response: {
         200: AcceptInvitationResponseSchema,
         400: ErrorResponseSchema,
         401: ErrorResponseSchema,
+        409: ErrorResponseSchema,
       },
       security: [{ bearerAuth: [] }],
     },
@@ -176,13 +178,14 @@ export function registerOrganizationRoutes(
     schema: {
       tags: ['Organizations'],
       summary: 'Remove member',
-      description: 'Removes a member from the organization. Requires OWNER or ADMIN role. The OWNER cannot be removed.',
+      description: 'Removes a member from the organization. Requires OWNER or ADMIN role. The OWNER cannot be removed. Returns 409 INDIVIDUAL_ACCOUNT_RESTRICTED when the organization is an individual (personal) account.',
       params: MemberParamsSchema,
       response: {
         204: { type: 'null' as const, description: 'Member removed' },
         401: ErrorResponseSchema,
         403: ErrorResponseSchema,
         404: ErrorResponseSchema,
+        409: ErrorResponseSchema,
       },
       security: [{ bearerAuth: [] }],
     },
@@ -197,7 +200,7 @@ export function registerOrganizationRoutes(
     schema: {
       tags: ['Organizations'],
       summary: 'Change member role',
-      description: 'Changes a member\'s role. Only the OWNER can change roles. The OWNER\'s own role cannot be changed.',
+      description: 'Changes a member\'s role. Only the OWNER can change roles. The OWNER\'s own role cannot be changed. Returns 409 INDIVIDUAL_ACCOUNT_RESTRICTED when the organization is an individual (personal) account.',
       params: MemberParamsSchema,
       body: ChangeMemberRoleBodySchema,
       response: {
@@ -206,6 +209,7 @@ export function registerOrganizationRoutes(
         401: ErrorResponseSchema,
         403: ErrorResponseSchema,
         404: ErrorResponseSchema,
+        409: ErrorResponseSchema,
       },
       security: [{ bearerAuth: [] }],
     },
