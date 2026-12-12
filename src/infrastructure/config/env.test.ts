@@ -76,7 +76,7 @@ describe("parseEnv JWT PEM variables", () => {
 
 describe("parseEnv datastore TLS", () => {
 	const tlsDatabaseUrl =
-		"postgresql://user:s3cr3t@db.example.com:5432/db?sslmode=verify-full";
+		"postgresql://user:s3cr3t@db.example.com:5432/db?sslmode=require";
 
 	it("defaults to not requiring TLS", () => {
 		const result = parseEnv({ ...base, REDIS_TLS: "false" });
@@ -116,7 +116,7 @@ describe("parseEnv datastore TLS", () => {
 			expect(result.issues).toContainEqual({
 				path: "DATABASE_URL",
 				message:
-					"DATABASE_URL must use sslmode=require, verify-ca or verify-full",
+					"DATABASE_URL must use sslmode=require (Prisma does not support verify-ca/verify-full; use sslcert + sslaccept=strict for certificate verification)",
 			});
 		}
 	});
@@ -135,7 +135,7 @@ describe("parseEnv datastore TLS", () => {
 		}
 	});
 
-	it("REQUIRE_DATASTORE_TLS accepts sslmode=verify-full with REDIS_TLS=true", () => {
+	it("REQUIRE_DATASTORE_TLS accepts sslmode=require with REDIS_TLS=true", () => {
 		const result = parseEnv({
 			...base,
 			DATABASE_URL: tlsDatabaseUrl,
@@ -144,6 +144,26 @@ describe("parseEnv datastore TLS", () => {
 		});
 
 		expect(result.success).toBe(true);
+	});
+
+	it.each([
+		["verify-full", "sslmode=verify-full"],
+		["verify-ca", "sslmode=verify-ca"],
+		["disable", "sslmode=disable"],
+		["duplicate require then disable", "sslmode=require&sslmode=disable"],
+		["duplicate disable then require", "sslmode=disable&sslmode=require"],
+	])("REQUIRE_DATASTORE_TLS rejects %s", (_name, query) => {
+		const result = parseEnv({
+			...base,
+			DATABASE_URL: `postgresql://user:s3cr3t@db.example.com:5432/db?${query}`,
+			REDIS_TLS: "true",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues.map((i) => i.path)).toContain("DATABASE_URL");
+		}
 	});
 
 	it("datastore TLS issue messages never contain the database password", () => {

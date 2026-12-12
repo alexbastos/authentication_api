@@ -52,12 +52,12 @@ const authAppUrls = z.preprocess((value) => {
   }
 }, z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/), z.string().url()).default({}));
 
-// Returns null instead of throwing so the parsed URL (which holds the password) never reaches an error.
-function safeSslmode(databaseUrl: string): string | null {
+// Returns [] instead of throwing so the parsed URL (which holds the password) never reaches an error.
+function safeSslmodes(databaseUrl: string): string[] {
   try {
-    return new URL(databaseUrl).searchParams.get('sslmode');
+    return new URL(databaseUrl).searchParams.getAll('sslmode');
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -205,12 +205,14 @@ const envSchema = z.object({
       });
     }
     // Message never includes the URL: it carries credentials.
-    const sslmode = safeSslmode(env.DATABASE_URL);
-    if (sslmode !== 'require' && sslmode !== 'verify-ca' && sslmode !== 'verify-full') {
+    // Prisma only supports disable|prefer|require and applies the last sslmode, so every value must be require.
+    const sslmodes = safeSslmodes(env.DATABASE_URL);
+    if (sslmodes.length === 0 || sslmodes.some((mode) => mode !== 'require')) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['DATABASE_URL'],
-        message: 'DATABASE_URL must use sslmode=require, verify-ca or verify-full',
+        message:
+          'DATABASE_URL must use sslmode=require (Prisma does not support verify-ca/verify-full; use sslcert + sslaccept=strict for certificate verification)',
       });
     }
   }
