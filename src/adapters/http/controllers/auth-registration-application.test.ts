@@ -1,7 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
+import type {
+	ApplicationContext,
+	IApplicationRegistry,
+} from "../../../application/ports/application-registry.port.js";
 import { AuthController } from "./auth.controller.js";
 
-function createController(authAppUrls: Record<string, string>) {
+function context(id: string | null, appUrl: string): ApplicationContext {
+	return {
+		id,
+		appUrl,
+		productName: id ?? "Default",
+		fromAddress: "no-reply@example.com",
+		logoUrl: null,
+		products: [],
+	};
+}
+
+const known: Record<string, ApplicationContext> = {
+	vetorthoplan: context("vetorthoplan", "https://vet.example"),
+};
+
+const fakeRegistry: IApplicationRegistry = {
+	resolve: (id) =>
+		id === undefined
+			? context(null, "https://default.example")
+			: (known[id] ?? null),
+	isKnown: (id) => id in known,
+};
+
+function createController() {
 	const register = vi.fn().mockResolvedValue({ id: "user-1" });
 	const resend = vi.fn().mockResolvedValue({
 		message: "If the account exists, a verification email was sent",
@@ -22,11 +49,9 @@ function createController(authAppUrls: Record<string, string>) {
 		{ execute: passwordReset } as never,
 		{} as never,
 		{} as never,
-		"https://default.example",
+		fakeRegistry,
 		24,
 		1,
-		undefined,
-		authAppUrls,
 	);
 	return { controller, register, resend, passwordReset };
 }
@@ -41,105 +66,69 @@ function createReply() {
 	return reply;
 }
 
-describe("registration verification application", () => {
-	it("uses the allowlisted verification URL for the selected application", async () => {
-		const { controller, register } = createController({
-			vetorthoplan: "https://vet.example/",
-		});
-		const reply = createReply();
+const registerBody = {
+	name: "Synthetic user",
+	email: "user@example.com",
+	password: "StrongPassword123!",
+};
+const emailBody = { email: "user@example.com" };
 
-		await controller.register(
-			{
-				body: {
-					name: "Synthetic user",
-					email: "user@example.com",
-					password: "StrongPassword123!",
-					applicationId: "vetorthoplan",
-				},
-			} as never,
+const cases = [
+	{
+		name: "register",
+		body: registerBody,
+		call: (c: AuthController, b: never, r: never) => c.register(b, r),
+		uc: (h: ReturnType<typeof createController>) => h.register,
+	},
+	{
+		name: "resendVerification",
+		body: emailBody,
+		call: (c: AuthController, b: never, r: never) => c.resendVerification(b, r),
+		uc: (h: ReturnType<typeof createController>) => h.resend,
+	},
+	{
+		name: "forgotPassword",
+		body: emailBody,
+		call: (c: AuthController, b: never, r: never) => c.forgotPassword(b, r),
+		uc: (h: ReturnType<typeof createController>) => h.passwordReset,
+	},
+];
+
+describe.each(cases)("$name application resolution", (tc) => {
+	it("passes the registry context of the selected application", async () => {
+		const h = createController();
+		const reply = createReply();
+		await tc.call(
+			h.controller,
+			{ body: { ...tc.body, applicationId: "vetorthoplan" } } as never,
 			reply as never,
 		);
-
-		expect(register).toHaveBeenCalledWith(
-			expect.objectContaining({ appUrl: "https://vet.example/" }),
-		);
-		expect(reply.status).toHaveBeenCalledWith(201);
-	});
-
-	it("preserves the legacy default URL when applicationId is omitted", async () => {
-		const { controller, register } = createController({
-			vetorthoplan: "https://vet.example",
-		});
-		const reply = createReply();
-
-		await controller.register(
-			{
-				body: {
-					name: "Synthetic user",
-					email: "user@example.com",
-					password: "StrongPassword123!",
-				},
-			} as never,
-			reply as never,
-		);
-
-		expect(register).toHaveBeenCalledWith(
-			expect.objectContaining({ appUrl: "https://default.example" }),
+		expect(tc.uc(h)).toHaveBeenCalledWith(
+			expect.objectContaining({ application: known.vetorthoplan }),
 		);
 	});
 
-	it("does not silently send an unconfigured application to another product URL", async () => {
-		const { controller, register } = createController({
-			vetorthoplan: "https://vet.example",
-		});
+	it("uses the legacy context (id null) when applicationId is omitted", async () => {
+		const h = createController();
 		const reply = createReply();
+		await tc.call(h.controller, { body: tc.body } as never, reply as never);
+		const arg = tc.uc(h).mock.calls[0][0];
+		expect(arg.application.id).toBeNull();
+		expect(arg.application.appUrl).toBe("https://default.example");
+	});
 
-		await controller.register(
-			{
-				body: {
-					name: "Synthetic user",
-					email: "user@example.com",
-					password: "StrongPassword123!",
-					applicationId: "captagov",
-				},
-			} as never,
+	it("rejects an unknown application with 400 before running the use case", async () => {
+		const h = createController();
+		const reply = createReply();
+		await tc.call(
+			h.controller,
+			{ body: { ...tc.body, applicationId: "unknown" } } as never,
 			reply as never,
 		);
-
-		expect(register).not.toHaveBeenCalled();
+		expect(tc.uc(h)).not.toHaveBeenCalled();
 		expect(reply.status).toHaveBeenCalledWith(400);
 		expect(reply.send).toHaveBeenCalledWith(
-			expect.objectContaining({
-				code: "AUTH_APP_URL_UNCONFIGURED",
-			}),
-		);
-	});
-
-	it("routes resend and password recovery emails to the requesting application", async () => {
-		const { controller, resend, passwordReset } = createController({
-			vetorthoplan: "https://vet.example",
-			captagov: "https://capta.example",
-		});
-		const reply = createReply();
-
-		await controller.resendVerification(
-			{
-				body: { email: "user@example.com", applicationId: "vetorthoplan" },
-			} as never,
-			reply as never,
-		);
-		await controller.forgotPassword(
-			{
-				body: { email: "user@example.com", applicationId: "captagov" },
-			} as never,
-			reply as never,
-		);
-
-		expect(resend).toHaveBeenCalledWith(
-			expect.objectContaining({ appUrl: "https://vet.example" }),
-		);
-		expect(passwordReset).toHaveBeenCalledWith(
-			expect.objectContaining({ appUrl: "https://capta.example" }),
+			expect.objectContaining({ code: "AUTH_APP_URL_UNCONFIGURED" }),
 		);
 	});
 });

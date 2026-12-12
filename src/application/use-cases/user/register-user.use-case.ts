@@ -1,3 +1,4 @@
+import type { ApplicationContext } from '../../ports/application-registry.port.js';
 // ─── Use Case: Register User ──────────────────────────────────────────────
 
 import type { IUserRepository } from '../../../domain/repositories/user.repository.js';
@@ -17,7 +18,7 @@ export interface RegisterUserInput {
   name: string;
   email: string;
   password: string;
-  appUrl: string;
+  application: ApplicationContext;
   verificationTokenExpiryHours: number;
 }
 
@@ -80,7 +81,7 @@ export class RegisterUserUseCase {
       try {
         await sendVerificationEmailUC.execute({
           userId: createdUser.id,
-          appUrl: input.appUrl,
+          application: input.application,
           expiryHours: input.verificationTokenExpiryHours,
         });
       } catch {

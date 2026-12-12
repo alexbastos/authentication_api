@@ -22,6 +22,7 @@ import type {
   ResendVerificationBody,
 } from '../schemas/auth.schema.js';
 import { SocialProvider } from '../../../domain/entities/role.entity.js';
+import type { IApplicationRegistry } from '../../../application/ports/application-registry.port.js';
 import { resolveClientContext } from '../client-context.js';
 
 export class AuthController {
@@ -38,21 +39,20 @@ export class AuthController {
     private readonly requestPasswordResetUC: RequestPasswordResetUseCase,
     private readonly resetPasswordUC: ResetPasswordUseCase,
     private readonly changePasswordUC: ChangePasswordUseCase,
-    private readonly appUrl: string,
+    private readonly applicationRegistry: IApplicationRegistry,
     private readonly verificationTokenExpiryHours: number,
     private readonly passwordResetTokenExpiryHours: number,
     private readonly issueOrganizationTokenUC?: IssueOrganizationTokenUseCase,
-    private readonly authAppUrls: Record<string, string> = {},
   ) {}
 
   async register(request: FastifyRequest<{ Body: RegisterBody }>, reply: FastifyReply) {
-    const appUrl = this.selectAppUrl(request.body.applicationId);
-    if (!appUrl) return this.unconfiguredAppResponse(reply);
+    const application = this.applicationRegistry.resolve(request.body.applicationId);
+    if (!application) return this.unconfiguredAppResponse(reply);
     const result = await this.registerUserUC.execute({
       name: request.body.name,
       email: request.body.email,
       password: request.body.password,
-      appUrl,
+      application,
       verificationTokenExpiryHours: this.verificationTokenExpiryHours,
     });
 
@@ -119,10 +119,6 @@ export class AuthController {
     return reply.status(200).send(payload);
   }
 
-  private selectAppUrl(applicationId?: string): string | undefined {
-    return applicationId ? this.authAppUrls[applicationId] : this.appUrl;
-  }
-
   private unconfiguredAppResponse(reply: FastifyReply) {
     return reply.status(400).send({
       statusCode: 400,
@@ -168,11 +164,11 @@ export class AuthController {
   }
 
   async resendVerification(request: FastifyRequest<{ Body: ResendVerificationBody }>, reply: FastifyReply) {
-    const appUrl = this.selectAppUrl(request.body.applicationId);
-    if (!appUrl) return this.unconfiguredAppResponse(reply);
+    const application = this.applicationRegistry.resolve(request.body.applicationId);
+    if (!application) return this.unconfiguredAppResponse(reply);
     const result = await this.resendVerificationEmailUC.execute({
       email: request.body.email,
-      appUrl,
+      application,
       expiryHours: this.verificationTokenExpiryHours,
     });
 
@@ -180,11 +176,11 @@ export class AuthController {
   }
 
   async forgotPassword(request: FastifyRequest<{ Body: ForgotPasswordBody }>, reply: FastifyReply) {
-    const appUrl = this.selectAppUrl(request.body.applicationId);
-    if (!appUrl) return this.unconfiguredAppResponse(reply);
+    const application = this.applicationRegistry.resolve(request.body.applicationId);
+    if (!application) return this.unconfiguredAppResponse(reply);
     const result = await this.requestPasswordResetUC.execute({
       email: request.body.email,
-      appUrl,
+      application,
       expiryHours: this.passwordResetTokenExpiryHours,
     });
 

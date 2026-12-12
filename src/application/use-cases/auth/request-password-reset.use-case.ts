@@ -1,3 +1,4 @@
+import type { ApplicationContext } from '../../ports/application-registry.port.js';
 // ─── Use Case: Request Password Reset ─────────────────────────────────────
 // Security: Response is always the same whether the email exists or not.
 // This prevents user enumeration attacks.
@@ -12,7 +13,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 export interface RequestPasswordResetInput {
   email: string;
-  appUrl: string;
+  application: ApplicationContext;
   expiryHours: number;
 }
 

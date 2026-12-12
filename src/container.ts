@@ -112,6 +112,7 @@ import { CompleteMfaLoginUseCase } from './application/use-cases/mfa/complete-mf
 import { MfaChallengeService } from './application/services/mfa-challenge.service.js';
 
 // Controllers
+import { EnvApplicationRegistry } from './infrastructure/config/env-application-registry.js';
 import { AuthController } from './adapters/http/controllers/auth.controller.js';
 import { UserController } from './adapters/http/controllers/user.controller.js';
 import { ClientAppController } from './adapters/http/controllers/client-app.controller.js';
@@ -407,13 +408,20 @@ export function createContainer(env: Env): Container {
   );
 
   // ─── Controllers ────────────────────────────────────────────────────
+  const applicationRegistry = new EnvApplicationRegistry({
+    applications: env.AUTH_APPLICATIONS ?? {},
+    legacyAppUrls: env.AUTH_APP_URLS,
+    defaultAppUrl: env.APP_URL,
+    defaultFromAddress: env.EMAIL_FROM_ADDRESS,
+    defaultProductName: env.APP_PRODUCT_NAME,
+  });
   const authController = new AuthController(
     authenticateUserUC, authenticateSocialUC, validateTokenUC,
     refreshTokenUC, revokeTokenUC, registerUserUC, tokenManager,
     verifyEmailUC, resendVerificationEmailUC,
     requestPasswordResetUC, resetPasswordUC, changePasswordUC,
-    env.APP_URL, env.VERIFICATION_TOKEN_EXPIRY_HOURS, env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS,
-    issueOrganizationTokenUC, env.AUTH_APP_URLS,
+    applicationRegistry, env.VERIFICATION_TOKEN_EXPIRY_HOURS, env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS,
+    issueOrganizationTokenUC,
   );
   const userController = new UserController(
     getUserUC, updateUserUC, deleteUserUC, listUsersUC,

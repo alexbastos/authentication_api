@@ -1,3 +1,4 @@
+import type { ApplicationContext } from '../../ports/application-registry.port.js';
 // ─── Use Case: Send Verification Email ────────────────────────────────────
 
 import crypto from 'node:crypto';
@@ -11,7 +12,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 export interface SendVerificationEmailInput {
   userId: string;
-  appUrl: string;
+  application: ApplicationContext;
   expiryHours: number;
 }
 
