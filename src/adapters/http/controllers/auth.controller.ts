@@ -156,6 +156,10 @@ export class AuthController {
   // ─── New Endpoints ────────────────────────────────────────────────────
 
   async verifyEmail(request: FastifyRequest<{ Body: VerifyEmailBody }>, reply: FastifyReply) {
+    const { applicationId } = request.body;
+    if (applicationId !== undefined && !this.applicationRegistry.isKnown(applicationId)) {
+      return this.unconfiguredAppResponse(reply);
+    }
     const result = await this.verifyEmailUC.execute({
       token: request.body.token,
       applicationId: request.body.applicationId,

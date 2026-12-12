@@ -36,6 +36,7 @@ function createController() {
 	const passwordReset = vi.fn().mockResolvedValue({
 		message: "If the account exists, a reset email was sent",
 	});
+	const verifyEmail = vi.fn().mockResolvedValue({ message: "ok" });
 	const controller = new AuthController(
 		{} as never,
 		{} as never,
@@ -44,7 +45,7 @@ function createController() {
 		{} as never,
 		{ execute: register } as never,
 		{} as never,
-		{} as never,
+		{ execute: verifyEmail } as never,
 		{ execute: resend } as never,
 		{ execute: passwordReset } as never,
 		{} as never,
@@ -53,7 +54,7 @@ function createController() {
 		24,
 		1,
 	);
-	return { controller, register, resend, passwordReset };
+	return { controller, register, resend, passwordReset, verifyEmail };
 }
 
 function createReply() {
@@ -130,5 +131,35 @@ describe.each(cases)("$name application resolution", (tc) => {
 		expect(reply.send).toHaveBeenCalledWith(
 			expect.objectContaining({ code: "AUTH_APP_URL_UNCONFIGURED" }),
 		);
+	});
+});
+
+describe("verifyEmail application resolution", () => {
+	it("rejects an unknown applicationId with 400 before running the use case", async () => {
+		const h = createController();
+		const reply = createReply();
+		await h.controller.verifyEmail(
+			{ body: { token: "t", applicationId: "unknown" } } as never,
+			reply as never,
+		);
+		expect(h.verifyEmail).not.toHaveBeenCalled();
+		expect(reply.status).toHaveBeenCalledWith(400);
+		expect(reply.send).toHaveBeenCalledWith(
+			expect.objectContaining({ code: "AUTH_APP_URL_UNCONFIGURED" }),
+		);
+	});
+
+	it("runs the use case with a known applicationId", async () => {
+		const h = createController();
+		const reply = createReply();
+		await h.controller.verifyEmail(
+			{ body: { token: "t", applicationId: "vetorthoplan" } } as never,
+			reply as never,
+		);
+		expect(h.verifyEmail).toHaveBeenCalledWith({
+			token: "t",
+			applicationId: "vetorthoplan",
+		});
+		expect(reply.status).toHaveBeenCalledWith(200);
 	});
 });
