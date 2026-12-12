@@ -207,6 +207,7 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `JWT_ACCESS_TOKEN_EXPIRY` | TTL do access token | `15m` |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | TTL do refresh token (dias) | `7` |
 | `JWT_ISSUER` | Emissor do JWT | `authentication-api` |
+| `VETORTHOPLAN_AUDIENCE` | Audiência dos tokens clínicos emitidos após seleção de organização | `vetorthoplan-api` |
 | `GOOGLE_CLIENT_ID` | Client ID do Google OAuth | - |
 | `GOOGLE_CLIENT_SECRET` | Client Secret do Google OAuth | - |
 | `BCRYPT_SALT_ROUNDS` | Rounds do bcrypt | `12` |
@@ -226,6 +227,7 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `POST` | `/api/v1/auth/login` | Login com email/senha | ❌ |
 | `POST` | `/api/v1/auth/login/social` | Login com social provider | ❌ |
 | `POST` | `/api/v1/auth/refresh` | Renovar access token | ❌ |
+| `POST` | `/api/v1/auth/organizations/:orgId/token` | Emitir token VetOrthoPlan após validar associação ativa | ✅ Bearer |
 | `POST` | `/api/v1/auth/logout` | Logout (revogar tokens) | ✅ Bearer |
 | `POST` | `/api/v1/auth/verify-email` | Verificar e-mail com token via JSON | ❌ |
 | `GET` | `/api/v1/auth/verify-email` | Verificar e-mail clicando direto no link (Retorna HTML) | ❌ |
@@ -235,6 +237,8 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `PUT` | `/api/v1/auth/change-password` | Trocar senha (usuário logado) | ✅ Bearer |
 | `POST` | `/api/v1/auth/validate` | Validar token (API Gateway) | ❌ |
 | `GET` | `/api/v1/auth/.well-known/jwks.json` | Chaves públicas (JWKS) | ❌ |
+
+Registro, reenvio de verificação e recuperação de senha aceitam `applicationId` opcional para escolher a origem frontend, por exemplo `vetorthoplan` ou `captagov`. Configure `AUTH_APP_URLS` como um objeto JSON com chaves de aplicação e origens permitidas. O cliente não fornece uma URL livre: uma chave ausente na allowlist recebe `400 AUTH_APP_URL_UNCONFIGURED`. Clientes existentes que omitem `applicationId` continuam usando `APP_URL`. Cada frontend deve enviar seu identificador nessas solicitações para receber links do próprio produto.
 
 ### Autenticação 2FA (MFA)
 
@@ -352,6 +356,8 @@ O upload usa `multipart/form-data` com o campo obrigatório `avatar`. A URL reto
 | `POST` | `/api/v1/users/me/social` | Vincular nova conta social | ✅ Bearer |
 | `DELETE` | `/api/v1/users/me/social/:provider` | Desvincular conta social | ✅ Bearer |
 
+Cada login bem-sucedido cria uma sessão independente para o dispositivo/aplicação. Sessões simultâneas são suportadas; um novo login não revoga os demais. A revogação pode ser feita individualmente pelo endpoint de sessões. Isso preserva sessões do CaptaGov quando o mesmo usuário entra no VetOrthoPlan e permite que uma identidade mantenha vínculos em várias organizações. A escolha de organização permanece no fluxo de emissão do token clínico e não altera os vínculos da conta.
+
 ### Client Apps
 
 | Método | Endpoint | Descrição | Auth |
@@ -458,8 +464,9 @@ Para adicionar um novo provedor (ex: Apple):
 
 - **Algoritmo**: RS256 (assimétrico)
 - **TTL**: 15 minutos (configurável)
-- **Conteúdo**: `sub` (userId), `email`, `role`, `jti` (unique ID), `iat`, `exp`, `iss`
+- **Conteúdo**: `sub` (userId), `email`, `role`, `jti` (unique ID), `iat`, `exp`, `iss`; tokens do VetOrthoPlan também incluem `org_id` e usam `aud=vetorthoplan-api`
 - **Verificação**: Outros serviços verificam usando a chave pública via JWKS endpoint
+- **Token clínico**: após login, o cliente chama `/api/v1/auth/organizations/:orgId/token`; o serviço confirma organização ativa e associação do usuário e emite `aud=vetorthoplan-api` com `org_id`. O refresh mantém esses dois valores e revalida a associação.
 
 ### Refresh Token
 
