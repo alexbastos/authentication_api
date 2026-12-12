@@ -3,6 +3,9 @@
 
 import { OrgRole } from './role.entity.js';
 
+export type OrganizationType = 'INDIVIDUAL' | 'ORGANIZATION';
+export type OrganizationPlan = 'STARTER' | 'PRO' | 'ENTERPRISE';
+
 export interface OrganizationProps {
   id: string;
   name: string;
@@ -12,7 +15,14 @@ export interface OrganizationProps {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
+  type: OrganizationType;
+  plan: OrganizationPlan;
+  ownerUserId: string | null;
+  teamSize: string | null;
 }
+
+/** Public projection: internal fields (ownerUserId, teamSize) are not exposed. */
+export type OrganizationJSON = Omit<OrganizationProps, 'ownerUserId' | 'teamSize'>;
 
 export class Organization {
   readonly id: string;
@@ -23,6 +33,10 @@ export class Organization {
   private _isActive: boolean;
   readonly createdAt: Date;
   private _updatedAt: Date;
+  readonly type: OrganizationType;
+  readonly plan: OrganizationPlan;
+  readonly ownerUserId: string | null;
+  readonly teamSize: string | null;
 
   constructor(props: OrganizationProps) {
     this.id = props.id;
@@ -33,7 +47,13 @@ export class Organization {
     this._isActive = props.isActive;
     this.createdAt = props.createdAt;
     this._updatedAt = props.updatedAt;
+    this.type = props.type;
+    this.plan = props.plan;
+    this.ownerUserId = props.ownerUserId;
+    this.teamSize = props.teamSize;
   }
+
+  get isIndividual(): boolean { return this.type === 'INDIVIDUAL'; }
 
   get name(): string { return this._name; }
   get slug(): string { return this._slug; }
@@ -51,7 +71,7 @@ export class Organization {
 
   private touch(): void { this._updatedAt = new Date(); }
 
-  toJSON(): OrganizationProps {
+  toJSON(): OrganizationJSON {
     return {
       id: this.id,
       name: this._name,
@@ -61,6 +81,8 @@ export class Organization {
       isActive: this._isActive,
       createdAt: this.createdAt,
       updatedAt: this._updatedAt,
+      type: this.type,
+      plan: this.plan,
     };
   }
 }

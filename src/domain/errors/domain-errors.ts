@@ -412,3 +412,17 @@ export class InvalidFileContentError extends DomainError {
     super('File content does not match the declared type', 'INVALID_FILE_CONTENT');
   }
 }
+
+// ─── Onboarding Errors ──────────────────────────────────────────────────
+
+export class OnboardingAlreadyCompletedError extends DomainError {
+  constructor() {
+    super('Onboarding has already been completed', 'ONBOARDING_ALREADY_COMPLETED');
+  }
+}
+
+export class IndividualAccountRestrictedError extends DomainError {
+  constructor() {
+    super('This operation is not available for individual accounts', 'INDIVIDUAL_ACCOUNT_RESTRICTED');
+  }
+}

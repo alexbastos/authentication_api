@@ -446,6 +446,9 @@ Authorization: Bearer <access_token>
         MFA_METHOD_NOT_ALLOWED: 400,
         MFA_ATTEMPTS_EXCEEDED: 429,
         MFA_ALREADY_ENABLED: 409,
+        // Onboarding errors
+        ONBOARDING_ALREADY_COMPLETED: 409,
+        INDIVIDUAL_ACCOUNT_RESTRICTED: 409,
         MFA_NOT_ENABLED: 400,
         MFA_SETUP_NOT_STARTED: 400,
         MFA_RATE_LIMITED: 429,
