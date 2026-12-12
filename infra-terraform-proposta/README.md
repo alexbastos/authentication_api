@@ -41,7 +41,7 @@ Decisões codificadas aqui:
 | Conexões limitadas quando o ECS escala | `enable_proxy` (RDS Proxy) em produção |
 | Uma fonte de verdade para softwares clientes (`applications`) → `AUTH_APPLICATIONS`, CORS e SES | `stack/main.tf` |
 | Migração em task separada (não no start do container) | `migration_command` no `modules/ecs-service` |
-| Cobrança desligada até a E4 | `enable_billing = false` |
+| Cobrança desligada até a E4 | `enable_billing = false`; ao ligar, configurar `billing_products`, `asaas_base_url` (sandbox em homolog, `api.asaas.com` em prod) e `billing_checkout_enabled` (`false` pausa novas vendas); `AUTH_ISSUER` é derivado do `JWT_ISSUER` da auth |
 
 ## Estrutura
 

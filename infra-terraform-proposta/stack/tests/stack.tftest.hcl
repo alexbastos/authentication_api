@@ -180,6 +180,16 @@ run "billing_enabled_gets_its_own_database_and_queue" {
     condition     = length(module.billing_messaging) == 1
     error_message = "Fila de webhooks e barramento devem existir."
   }
+
+  assert {
+    condition     = local.billing_common_env["CHECKOUT_ENABLED"] == "true" && local.billing_common_env["QUEUE_DRIVER"] == "sqs" && local.billing_common_env["EVENTS_DRIVER"] == "eventbridge"
+    error_message = "A billing_api precisa receber CHECKOUT_ENABLED, QUEUE_DRIVER=sqs e EVENTS_DRIVER=eventbridge."
+  }
+
+  assert {
+    condition     = local.billing_common_env["AUTH_ISSUER"] == local.auth_issuer
+    error_message = "AUTH_ISSUER da cobrança deve ser o mesmo JWT_ISSUER da auth-api."
+  }
 }
 
 run "prod_requires_valid_environment_name" {

@@ -198,6 +198,43 @@ variable "billing_db" {
   }
 }
 
+variable "billing_products" {
+  description = "BILLING_PRODUCTS: por produto, audiência do token do usuário e URLs de retorno do checkout (https)."
+  type = map(object({
+    audience    = string
+    success_url = string
+    cancel_url  = string
+    expired_url = string
+  }))
+  default = {}
+  validation {
+    condition = alltrue([for p in values(var.billing_products) :
+      startswith(p.success_url, "https://") && startswith(p.cancel_url, "https://") && startswith(p.expired_url, "https://")
+    ])
+    error_message = "success_url, cancel_url e expired_url de billing_products devem começar com https://."
+  }
+}
+
+variable "asaas_base_url" {
+  description = "ASAAS_BASE_URL: produção ou sandbox do Asaas (allowlist da billing_api)."
+  type        = string
+  default     = "https://api-sandbox.asaas.com/v3"
+  validation {
+    condition = contains([
+      "https://api.asaas.com/v3",
+      "https://api-sandbox.asaas.com/v3",
+      "https://sandbox.asaas.com/api/v3",
+    ], var.asaas_base_url)
+    error_message = "asaas_base_url deve ser uma das URLs permitidas do Asaas (produção ou sandbox)."
+  }
+}
+
+variable "billing_checkout_enabled" {
+  description = "CHECKOUT_ENABLED: false pausa novas vendas (503 SALES_PAUSED); webhook, worker e conciliação continuam."
+  type        = bool
+  default     = true
+}
+
 variable "payment_webhook_allowed_cidrs" {
   type    = list(string)
   default = []

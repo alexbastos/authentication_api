@@ -45,21 +45,34 @@ module "billing_messaging" {
 }
 
 locals {
+  # Mesmo valor que a auth-api usa em JWT_ISSUER (vem de auth_extra_environment; padrão da auth: "authentication-api").
+  auth_issuer = lookup(var.auth_extra_environment, "JWT_ISSUER", "authentication-api")
+
   billing_common_env = var.enable_billing ? {
-    NODE_ENV           = "production"
-    AWS_REGION         = var.region
-    AUTH_JWKS_URL      = "https://${var.api_domain}/authentication_api/api/v1/auth/.well-known/jwks.json"
+    NODE_ENV      = "production"
+    AWS_REGION    = var.region
+    AUTH_JWKS_URL = "https://${var.api_domain}/authentication_api/api/v1/auth/.well-known/jwks.json"
+    AUTH_ISSUER   = local.auth_issuer
+    # Uso na E5 (client_credentials); a billing_api da E4 não lê AUTH_TOKEN_URL nem AUTH_CLIENT_SECRET.
     AUTH_TOKEN_URL     = "https://${var.api_domain}/oauth/token"
-    WEBHOOK_QUEUE_URL  = module.billing_messaging[0].webhook_queue_url
-    COMMERCE_EVENT_BUS = module.billing_messaging[0].event_bus_name
+    BILLING_AUDIENCE   = "billing-api"
+    BILLING_PRODUCTS   = jsonencode({ for id, p in var.billing_products : id => { audience = p.audience, successUrl = p.success_url, cancelUrl = p.cancel_url, expiredUrl = p.expired_url } })
     ALLOWED_PRODUCTS   = join(",", distinct(flatten([for a in values(var.applications) : a.products])))
+    ASAAS_BASE_URL     = var.asaas_base_url
+    QUEUE_DRIVER       = "sqs"
+    WEBHOOK_QUEUE_URL  = module.billing_messaging[0].webhook_queue_url
+    EVENTS_DRIVER      = "eventbridge"
+    COMMERCE_EVENT_BUS = module.billing_messaging[0].event_bus_name
+    EVENT_SOURCE       = "billing-api"
+    CHECKOUT_ENABLED   = tostring(var.billing_checkout_enabled)
   } : {}
 
   billing_secrets = var.enable_billing ? {
     DATABASE_URL        = aws_secretsmanager_secret.billing["database-url"].arn
     ASAAS_API_KEY       = aws_secretsmanager_secret.billing["asaas-api-key"].arn
     ASAAS_WEBHOOK_TOKEN = aws_secretsmanager_secret.billing["asaas-webhook-token"].arn
-    AUTH_CLIENT_SECRET  = aws_secretsmanager_secret.billing["auth-client-secret"].arn
+    # Uso na E5 (client_credentials); a billing_api da E4 não lê este segredo.
+    AUTH_CLIENT_SECRET = aws_secretsmanager_secret.billing["auth-client-secret"].arn
   } : {}
 }
 

@@ -61,6 +61,15 @@ redis = {
 
 enable_billing    = false
 billing_image_tag = "SUBSTITUIR-git-sha"
+asaas_base_url    = "https://api.asaas.com/v3" # produção do Asaas
+billing_products = {
+  vetorthoplan = {
+    audience    = "vetorthoplan-api" # igual à audiência do produto em auth_products
+    success_url = "https://app.exemplo.com.br/assinatura/sucesso"
+    cancel_url  = "https://app.exemplo.com.br/assinatura/cancelada"
+    expired_url = "https://app.exemplo.com.br/assinatura/expirada"
+  }
+}
 billing_db = {
   instance_class = "db.t4g.medium"
   multi_az       = true

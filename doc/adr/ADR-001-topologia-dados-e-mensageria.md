@@ -66,10 +66,10 @@ A cobrança fica desligada até a E4 (`enable_billing = false`).
 | Lista oficial de IPs do Asaas em `payment_webhook_allowed_cidrs` (sem ela, o webhook depende só do token) | Infraestrutura, com a documentação do Asaas |
 | Rotina e responsável pelo reprocessamento da DLQ | Engenharia de cobrança e operação |
 | Backup entre regiões e DR (hoje só snapshots na região) | Decisores do ADR-002 |
-| Contrato dos eventos `subscription.*` (esquema, versionamento) | Engenharia de cobrança e API clínica, na E4 |
+| Contrato dos eventos `subscription.*` (esquema, versionamento) | Engenharia de cobrança e API clínica; contrato inicial em `billing_api/docs/events.md` (E4), a validar com a API clínica na E5 |
 
 ## Ações
 
 - [x] Módulos e stack codificam a decisão (`rds-postgres`, `billing-messaging`, `stack/billing.tf`).
 - [ ] Rodar o portão E0 na homologação (isolamento entre bancos, evidência no roadmap).
-- [ ] Definir o contrato de eventos na E4.
+- [x] Definir o contrato de eventos na E4: `billing_api/docs/events.md`.

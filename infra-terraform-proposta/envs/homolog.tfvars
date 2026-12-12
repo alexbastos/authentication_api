@@ -65,7 +65,17 @@ redis = {
   replicas  = 0
 }
 
-enable_billing         = false
+enable_billing    = false
+billing_image_tag = "SUBSTITUIR-git-sha"
+asaas_base_url    = "https://api-sandbox.asaas.com/v3" # sandbox do Asaas
+billing_products = {
+  vetorthoplan = {
+    audience    = "vetorthoplan-api" # igual à audiência do produto em auth_products
+    success_url = "https://app.homolog.exemplo.com.br/assinatura/sucesso"
+    cancel_url  = "https://app.homolog.exemplo.com.br/assinatura/cancelada"
+    expired_url = "https://app.homolog.exemplo.com.br/assinatura/expirada"
+  }
+}
 deletion_protection    = false
 enable_execute_command = true
 log_retention_days     = 14

@@ -10,7 +10,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluído · `[!]` bloqu
 | E1. E-mail por aplicação | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
 | E2. Onboarding global | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
 | E3. Entrada no produto | `authentication_api` | [Plano E3](../../docs/superpowers/plans/2026-12-12-etapa-3-entrada-no-produto.md) | `[~]` |
-| E4. Serviço de cobrança | `billing_api` (novo) | escrever após spike Asaas da E0 | `[ ]` |
+| E4. Serviço de cobrança | `billing_api` (novo) | [Plano E4](../../docs/superpowers/plans/2026-12-12-etapa-4-servico-de-cobranca.md) | `[~]` |
 | E5. Acesso comercial na API do produto | API clínica | escrever após contrato E4 | `[ ]` |
 | E6. Painel e segundo software | `authentication_api` + painel | escrever após E3 | `[ ]` |
 | E7. Piloto e expansão | todos | runbook do piloto | `[ ]` |
@@ -147,14 +147,35 @@ Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de ho
 
 ## E4. Serviço de cobrança (novo repositório)
 
-Escopo previsto: catálogo e ofertas por `product_id`, cupons com reserva transacional, checkout idempotente, webhook Asaas → SQS → worker com deduplicação, assinatura e acesso comercial por `(organization_id, product_id)`, eventos `subscription.*` no EventBridge, conciliação agendada.
+**Objetivo:** catálogo e ofertas por `product_id`, cupons com reserva transacional, checkout idempotente (checkout hospedado do Asaas, sem dado de cartão no serviço), webhook Asaas → SQS → worker com deduplicação, assinatura e acesso comercial por `(organization_id, product_id)`, eventos `subscription.*` no EventBridge e conciliação agendada. Plano detalhado: [Plano E4](../../docs/superpowers/plans/2026-12-12-etapa-4-servico-de-cobranca.md). Código no repositório `billing_api`.
 
-Portão E4 (rascunho)
-- [ ] Cartão mensal, anual com cupom, cartão recusado, Pix pago e Pix expirado no sandbox
-- [ ] Webhook repetido não estende o período duas vezes; evento antigo não reverte renovação
-- [ ] Timeout do Asaas com resultado desconhecido → conciliação antes de repetir
-- [ ] Preço e cupom de um produto não aplicáveis a outro
-- [ ] Carga: 200 webhooks/s por 5 min sem perda (fila e DLQ vazia)
+Entregas (código concluído; portão pendente de sandbox/homologação)
+- [x] `billing_api`: catálogo/seed, cupons, checkout idempotente, webhook, worker, assinatura/acesso, rota interna `billing:read:<produto>`, conciliação, eventos e OpenAPI
+- [x] `authentication_api`: tokens de organização passam a carregar o claim `org_role` (`OWNER|ADMIN|MEMBER|VIEWER`); a cobrança exige `OWNER`/`ADMIN` para checkout
+- [x] Terraform da cobrança: `AUTH_ISSUER` (derivado do `JWT_ISSUER` da auth), `BILLING_AUDIENCE`, `BILLING_PRODUCTS`, `ASAAS_BASE_URL`, `QUEUE_DRIVER`, `EVENTS_DRIVER`, `EVENT_SOURCE`, `CHECKOUT_ENABLED`; variáveis `billing_products`, `asaas_base_url`, `billing_checkout_enabled` (o binário `terraform` não estava disponível localmente: rodar `terraform fmt`, `validate` e `test` onde ele existir)
+- [x] ADR-001: contrato de eventos em `billing_api/docs/events.md`
+
+Portão E4 — automatizado (repositório `billing_api`)
+- [x] Cenários do portão em Postgres real: cartão mensal, anual com cupom, cartão recusado, Pix pago e Pix expirado; webhook repetido não estende o período duas vezes; evento antigo não reverte renovação; preço e cupom de um produto não se aplicam a outro (`src/__tests__/gate-scenarios.int.test.ts`)
+- [x] Worker: deduplicação, eventos fora de ordem e publicação de eventos (`src/__tests__/worker.int.test.ts`)
+- [x] Conciliação, inclusive timeout do Asaas com resultado desconhecido consultado antes de repetir (`src/__tests__/reconcile.int.test.ts`)
+- [x] Contratos HTTP: `checkout.contract.test.ts`, `webhook.contract.test.ts`, `internal-access.contract.test.ts`, `billing-openapi.contract.test.ts`
+- [x] Ferramenta de carga local `scripts/load-webhooks.mjs` (valida o caminho do webhook; não substitui o teste com SQS real)
+
+Portão E4 — depende de sandbox/homologação
+- [ ] Spike Asaas no sandbox: confirmar as suposições listadas em `billing_api/docs/asaas-pendencias-spike.md` (payloads, status, cabeçalho de token, checkout hospedado)
+- [ ] Cartão mensal, anual com cupom `ANUAL10`, cartão recusado, Pix pago e Pix expirado no sandbox do Asaas
+- [ ] Timeout do Asaas com resultado desconhecido → conciliação antes de repetir, observado em homologação
+- [ ] Carga: 200 webhooks/s por 5 min com SQS real, sem perda (fila e DLQ vazia)
+- [ ] `terraform fmt`, `validate` e `test` da pilha rodados onde o binário exista; `enable_billing = true` aplicado em homologação
+
+Ordem de deploy: `enable_billing = true` com `billing_products`, `asaas_base_url` e `auth_extra_environment.JWT_ISSUER` definidos → migração (task `billing-api-migrator`) → `billing-api` → `billing-worker` → agendamento `reconcile` → seed do catálogo (produto `vetorthoplan`, planos `vetorthoplan-mensal` e `vetorthoplan-anual`, cupom `ANUAL10` em homologação) → preencher os segredos (`ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN` com 32 caracteres ou mais) → configurar no Asaas a URL do webhook (`/billing_api/api/v1/webhooks/asaas`) e o token (`asaas-access-token`) → conferir `/health/billing_api` e `/billing_api/health/ready`.
+
+Rollback: `billing_checkout_enabled = false` (`CHECKOUT_ENABLED=false`) pausa novas vendas (503 `SALES_PAUSED`); webhook, worker e conciliação continuam processando o que já está em andamento. `enable_billing = false` só se nada estiver em andamento (fila vazia, sem assinatura ativa a conciliar): destrói banco e fila.
+
+Notas para a E5: o consumo da rota interna exige `client_credentials` na `authentication_api` (ainda não existe). `AUTH_TOKEN_URL` e `AUTH_CLIENT_SECRET` já são injetados, mas a `billing_api` da E4 não os usa.
+
+Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de spike e homologação.
 
 ---
 
