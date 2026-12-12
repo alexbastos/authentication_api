@@ -93,11 +93,13 @@ trap 'rm -f "${TMP_FILE}"' EXIT
 # JS executado na task (node existe na imagem de runtime): classifica a conexão TCP.
 probe_js() {
   cat <<JS
-const net=require('net');
-function p(h){return new Promise(r=>{const s=net.connect({host:h,port:${3:-5432}});s.setTimeout(3000);
+const net=require('net'),dns=require('dns').promises;
+const code=e=>'ERROR:'+String(e&&e.code||'UNKNOWN').replace(/[^A-Za-z0-9_]/g,'');
+function conn(ip){return new Promise(r=>{const s=net.connect({host:ip,port:${3:-5432}});s.setTimeout(3000);
 s.on('connect',()=>{s.destroy();r('CONNECTED')});
 s.on('timeout',()=>{s.destroy();r('TIMEOUT')});
-s.on('error',e=>{s.destroy();r(e.code==='ECONNREFUSED'?'REFUSED':'ERROR:'+String(e.code||'UNKNOWN').replace(/[^A-Za-z0-9_]/g,''))})})}
+s.on('error',e=>{s.destroy();r(e.code==='ECONNREFUSED'?'REFUSED':code(e))})})}
+async function p(h){let ip,t;try{ip=(await Promise.race([dns.lookup(h),new Promise((_,j)=>{t=setTimeout(()=>j({code:'LOOKUP_TIMEOUT'}),8000)})])).address}catch(e){return code(e)}finally{clearTimeout(t)}return conn(ip)}
 (async()=>{const c=await p('$1');const b=await p('$2');console.log('E0_CTRL='+c+' E0_BILL='+b)})();
 JS
 }
@@ -109,8 +111,8 @@ echo "== Portão E0 (${ENV_NAME}, https://${API_DOMAIN}) =="
 # 1. Plan sem drift
 echo "-- 1/4 terraform plan"
 plan_rc=0
-if terraform -chdir="${STACK_DIR}" init -input=false -reconfigure -backend-config="${BACKEND}" >"${TMP_FILE}" 2>&1; then
-  terraform -chdir="${STACK_DIR}" plan -input=false -lock=false -detailed-exitcode \
+if terraform -chdir="${STACK_DIR}" init -input=false -no-color -reconfigure -backend-config="${BACKEND}" >"${TMP_FILE}" 2>&1; then
+  terraform -chdir="${STACK_DIR}" plan -input=false -no-color -lock=false -detailed-exitcode \
     -var-file="${TFVARS}" >"${TMP_FILE}" 2>&1 || plan_rc=$?
 else
   plan_rc=1
