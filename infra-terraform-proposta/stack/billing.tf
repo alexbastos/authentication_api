@@ -48,11 +48,17 @@ locals {
   # Mesmo valor que a auth-api usa em JWT_ISSUER (vem de auth_extra_environment; padrão da auth: "authentication-api").
   auth_issuer = lookup(var.auth_extra_environment, "JWT_ISSUER", "authentication-api")
 
+  # Porta em que a billing_api escuta (PORT da app; EXPOSE 3100 no Dockerfile).
+  billing_api_port = 3100
+
   billing_common_env = var.enable_billing ? {
     NODE_ENV      = "production"
+    PORT          = tostring(local.billing_api_port)
     AWS_REGION    = var.region
     AUTH_JWKS_URL = "https://${var.api_domain}/authentication_api/api/v1/auth/.well-known/jwks.json"
     AUTH_ISSUER   = local.auth_issuer
+    # Atrás do ALB: confiar só no salto do ALB em X-Forwarded-For (IP real nos limites de taxa).
+    TRUST_PROXY = "1"
     # Uso na E5 (client_credentials); a billing_api da E4 não lê AUTH_TOKEN_URL nem AUTH_CLIENT_SECRET.
     AUTH_TOKEN_URL     = "https://${var.api_domain}/oauth/token"
     BILLING_AUDIENCE   = "billing-api"
@@ -74,6 +80,25 @@ locals {
     # Uso na E5 (client_credentials); a billing_api da E4 não lê este segredo.
     AUTH_CLIENT_SECRET = aws_secretsmanager_secret.billing["auth-client-secret"].arn
   } : {}
+
+  # Worker + conciliação (mesma task definition). A conciliação também ENFILEIRA
+  # (reenfileira webhooks parados e grava webhooks sintéticos -> fila): precisa de sqs:SendMessage.
+  # (for sobre o módulo com count: lista vazia sem cobrança, sem condicional de tipos mistos.)
+  billing_worker_policy_statements = flatten([for m in module.billing_messaging : [
+    {
+      Effect   = "Allow"
+      Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes", "sqs:SendMessage"]
+      Resource = m.webhook_queue_arn
+    },
+    {
+      Effect   = "Allow"
+      Action   = ["events:PutEvents"]
+      Resource = m.event_bus_arn
+    }
+  ]])
+
+  # Conciliação a cada 15 minutos: libera checkouts abandonados e recupera pagamentos sem webhook.
+  billing_reconcile_schedule = "rate(15 minutes)"
 }
 
 module "billing_api" {
@@ -89,6 +114,7 @@ module "billing_api" {
   command                = ["node", "dist/server.js"]
   migration_image        = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}-migrator"
   migration_command      = ["npx", "--no", "prisma", "migrate", "deploy"]
+  container_port         = local.billing_api_port
   health_check_path      = "/health/billing_api"
   attach_to_alb          = true
   listener_arn           = module.edge.https_listener_arn
@@ -141,23 +167,13 @@ module "billing_worker" {
   attach_task_policy = true
 
   task_policy_json = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]
-        Resource = module.billing_messaging[0].webhook_queue_arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["events:PutEvents"]
-        Resource = module.billing_messaging[0].event_bus_arn
-      }
-    ]
+    Version   = "2012-10-17"
+    Statement = local.billing_worker_policy_statements
   })
 }
 
-# Conciliação periódica com o Asaas (06:00 BRT). Reusa a imagem do worker.
+# Conciliação periódica com o Asaas (a cada 15 minutos). Reusa a task definition (e a role) do worker.
+# Execuções sobrepostas são seguras: a conciliação é idempotente e trava cada linha que altera.
 resource "aws_iam_role" "scheduler" {
   count = local.billing
   name  = "${local.name}-billing-scheduler"
@@ -180,10 +196,9 @@ resource "aws_iam_role_policy" "scheduler" {
 }
 
 resource "aws_scheduler_schedule" "reconcile" {
-  count                        = local.billing
-  name                         = "${local.name}-billing-reconcile"
-  schedule_expression          = "cron(0 6 * * ? *)"
-  schedule_expression_timezone = "America/Sao_Paulo"
+  count               = local.billing
+  name                = "${local.name}-billing-reconcile"
+  schedule_expression = local.billing_reconcile_schedule
   flexible_time_window {
     mode = "OFF"
   }

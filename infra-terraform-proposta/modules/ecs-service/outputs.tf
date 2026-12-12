@@ -25,3 +25,8 @@ output "task_definition_arn" {
 output "execution_role_arn" {
   value = aws_iam_role.execution.arn
 }
+
+# Porta do contêiner: portMappings, healthcheck do contêiner, ingresso do SG e porta do target group.
+output "container_port" {
+  value = var.container_port
+}

@@ -190,6 +190,26 @@ run "billing_enabled_gets_its_own_database_and_queue" {
     condition     = local.billing_common_env["AUTH_ISSUER"] == local.auth_issuer
     error_message = "AUTH_ISSUER da cobrança deve ser o mesmo JWT_ISSUER da auth-api."
   }
+
+  assert {
+    condition     = module.billing_api[0].container_port == 3100 && local.billing_common_env["PORT"] == "3100"
+    error_message = "A billing_api escuta na 3100: target group, healthcheck do contêiner e PORT devem usar 3100."
+  }
+
+  assert {
+    condition     = local.billing_common_env["TRUST_PROXY"] == "1"
+    error_message = "Atrás do ALB a billing_api deve confiar em exatamente 1 salto (TRUST_PROXY=1)."
+  }
+
+  assert {
+    condition     = anytrue([for st in local.billing_worker_policy_statements : contains(st.Action, "sqs:SendMessage")])
+    error_message = "A conciliação roda com a role do worker e enfileira: a política do worker precisa de sqs:SendMessage na fila."
+  }
+
+  assert {
+    condition     = aws_scheduler_schedule.reconcile[0].schedule_expression == "rate(15 minutes)"
+    error_message = "A conciliação deve rodar a cada 15 minutos (checkouts abandonados e webhooks perdidos)."
+  }
 }
 
 run "prod_requires_valid_environment_name" {
