@@ -87,6 +87,12 @@ model User {
   mfaSecrets         MfaSecret[]
   recoveryCodes      MfaRecoveryCode[]
   sessions           Session[]
+  consents           UserConsent[]
+
+  // Onboarding fields
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at")
+  occupation            String?   @db.VarChar(40)
+  referralSource        String?   @map("referral_source") @db.VarChar(200)
 
   @@index([email])
   @@index([status])
@@ -187,6 +193,40 @@ model LoginHistory {
   @@map("login_history")
 }
 
+enum OrganizationType {
+  INDIVIDUAL
+  ORGANIZATION
+}
+
+enum OrganizationPlan {
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum ConsentKind {
+  TERMS
+  PRIVACY
+  MARKETING
+}
+
+model UserConsent {
+  id        String      @id @default(cuid())
+  userId    String      @map("user_id")
+  kind      ConsentKind
+  version   String      @db.VarChar(20)
+  granted   Boolean
+  scope     String?     @db.VarChar(80)
+  ipAddress String?     @map("ip_address") @db.VarChar(45)
+  userAgent String?     @map("user_agent") @db.VarChar(500)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, createdAt])
+  @@map("user_consents")
+}
+
 model Organization {
   id          String     @id @default(cuid())
   name        String     @db.VarChar(200)
@@ -196,6 +236,11 @@ model Organization {
   isActive    Boolean    @default(true) @map("is_active")
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  type        OrganizationType @default(ORGANIZATION)
+  plan        OrganizationPlan @default(STARTER)
+  ownerUserId String?          @map("owner_user_id")
+  teamSize    String?          @map("team_size") @db.VarChar(20)
 
   memberships OrganizationMember[]
   invitations OrgInvitation[]
@@ -213,6 +258,7 @@ model OrganizationMember {
   organizationId String   @map("organization_id")
   role           OrgRole  @default(MEMBER)
   joinedAt       DateTime @default(now()) @map("joined_at")
+  jobTitle       String?  @map("job_title") @db.VarChar(40)
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
