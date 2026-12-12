@@ -54,6 +54,12 @@ variable "migration_command" {
   default     = null
 }
 
+variable "migration_image" {
+  description = "Imagem da task de migração (ex.: <ecr>/auth-api:1.4.2-migrator). Se null, usa var.image."
+  type        = string
+  default     = null
+}
+
 variable "environment" {
   type    = map(string)
   default = {}

@@ -74,7 +74,8 @@ module "billing_api" {
   security_group_id      = aws_security_group.billing_api[0].id
   image                  = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}"
   command                = ["node", "dist/server.js"]
-  migration_command      = ["npx", "prisma", "migrate", "deploy"]
+  migration_image        = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}-migrator"
+  migration_command      = ["npx", "--no", "prisma", "migrate", "deploy"]
   health_check_path      = "/health/billing_api"
   attach_to_alb          = true
   listener_arn           = module.edge.https_listener_arn

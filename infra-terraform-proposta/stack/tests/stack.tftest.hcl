@@ -107,6 +107,35 @@ run "auth_applications_json_matches_registry_contract" {
   }
 }
 
+run "auth_api_runtime_contract" {
+  command = plan
+
+  assert {
+    condition     = contains(output.auth_runtime_contract.secret_names, "DATA_ENCRYPTION_KEY")
+    error_message = "A auth-api precisa de DATA_ENCRYPTION_KEY (a app não sobe em produção sem ela)."
+  }
+
+  assert {
+    condition     = alltrue([for k in ["JWT_PRIVATE_KEY", "JWT_PUBLIC_KEY"] : contains(output.auth_runtime_contract.secret_names, k)])
+    error_message = "As chaves JWT devem ser injetadas como segredos."
+  }
+
+  assert {
+    condition     = output.auth_runtime_contract.require_datastore_tls == "true"
+    error_message = "REQUIRE_DATASTORE_TLS deve ser \"true\" na auth-api."
+  }
+
+  assert {
+    condition     = output.auth_runtime_contract.migration_image_tag == "test-migrator" && endswith(output.auth_runtime_contract.migration_image_tag, "-migrator")
+    error_message = "A migração deve usar a imagem <tag>-migrator."
+  }
+
+  assert {
+    condition     = contains(keys(aws_secretsmanager_secret.auth), "data-encryption-key")
+    error_message = "Segredo data-encryption-key deve existir."
+  }
+}
+
 run "billing_enabled_gets_its_own_database_and_queue" {
   command = plan
 

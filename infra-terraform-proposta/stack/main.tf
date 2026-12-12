@@ -14,6 +14,38 @@ locals {
     )
   })
 
+  auth_image_repo    = module.ecr.repository_urls["${var.project}/auth-api"]
+  auth_migrator_tag  = "${var.auth_image_tag}-migrator"
+  auth_migrator_name = "${local.auth_image_repo}:${local.auth_migrator_tag}"
+
+  auth_environment = merge({
+    NODE_ENV              = "production"
+    PORT                  = "3000"
+    TRUST_PROXY           = "true"
+    TRUSTED_PROXY_CIDRS   = join(",", module.network.public_subnet_cidrs)
+    REDIS_HOST            = module.redis.primary_endpoint
+    REDIS_PORT            = "6379"
+    REDIS_TLS             = "true"
+    REQUIRE_DATASTORE_TLS = "true"
+    EMAIL_PROVIDER        = "ses"
+    AWS_REGION            = var.region
+    SES_CONFIGURATION_SET = module.ses.configuration_set_name
+    EMAIL_FROM_ADDRESS    = var.default_from_address
+    APP_URL               = var.default_app_url
+    AUTH_APPLICATIONS     = local.auth_applications_json
+    CORS_ORIGIN           = join(",", local.cors_origins)
+    S3_AVATAR_BUCKET      = aws_s3_bucket.avatars.bucket
+  }, var.auth_extra_environment)
+
+  auth_secrets = {
+    DATABASE_URL         = aws_secretsmanager_secret.auth["database-url"].arn
+    REDIS_PASSWORD       = module.redis.auth_secret_arn
+    JWT_PRIVATE_KEY      = aws_secretsmanager_secret.auth["jwt-private-key"].arn
+    JWT_PUBLIC_KEY       = aws_secretsmanager_secret.auth["jwt-public-key"].arn
+    DATA_ENCRYPTION_KEY  = aws_secretsmanager_secret.auth["data-encryption-key"].arn
+    GOOGLE_CLIENT_SECRET = aws_secretsmanager_secret.auth["google-client-secret"].arn
+  }
+
   cors_origins = distinct(flatten([for a in values(var.applications) : a.cors_origins]))
 }
 
@@ -166,13 +198,14 @@ module "auth_api" {
   vpc_id                 = module.network.vpc_id
   subnet_ids             = module.network.app_subnet_ids
   security_group_id      = aws_security_group.auth_api.id
-  image                  = "${module.ecr.repository_urls["${var.project}/auth-api"]}:${var.auth_image_tag}"
+  image                  = "${local.auth_image_repo}:${var.auth_image_tag}"
+  migration_image        = local.auth_migrator_name
   cpu                    = var.auth_cpu
   memory                 = var.auth_memory
   min_count              = var.auth_min_count
   max_count              = var.auth_max_count
   command                = ["node", "dist/server.js"]
-  migration_command      = ["npx", "prisma", "migrate", "deploy"]
+  migration_command      = ["npx", "--no", "prisma", "migrate", "deploy"]
   container_port         = 3000
   health_check_path      = "/health/authentication_api"
   attach_to_alb          = true
@@ -184,31 +217,8 @@ module "auth_api" {
   enable_execute_command = var.enable_execute_command
   log_retention_days     = var.log_retention_days
 
-  environment = merge({
-    NODE_ENV              = "production"
-    PORT                  = "3000"
-    TRUST_PROXY           = "true"
-    TRUSTED_PROXY_CIDRS   = join(",", module.network.public_subnet_cidrs)
-    REDIS_HOST            = module.redis.primary_endpoint
-    REDIS_PORT            = "6379"
-    REDIS_TLS             = "true"
-    EMAIL_PROVIDER        = "ses"
-    AWS_REGION            = var.region
-    SES_CONFIGURATION_SET = module.ses.configuration_set_name
-    EMAIL_FROM_ADDRESS    = var.default_from_address
-    APP_URL               = var.default_app_url
-    AUTH_APPLICATIONS     = local.auth_applications_json
-    CORS_ORIGIN           = join(",", local.cors_origins)
-    S3_AVATAR_BUCKET      = aws_s3_bucket.avatars.bucket
-  }, var.auth_extra_environment)
-
-  secrets = {
-    DATABASE_URL         = aws_secretsmanager_secret.auth["database-url"].arn
-    REDIS_PASSWORD       = module.redis.auth_secret_arn
-    JWT_PRIVATE_KEY      = aws_secretsmanager_secret.auth["jwt-private-key"].arn
-    JWT_PUBLIC_KEY       = aws_secretsmanager_secret.auth["jwt-public-key"].arn
-    GOOGLE_CLIENT_SECRET = aws_secretsmanager_secret.auth["google-client-secret"].arn
-  }
+  environment = local.auth_environment
+  secrets     = local.auth_secrets
 
   attach_task_policy = true
 

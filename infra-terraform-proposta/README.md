@@ -80,6 +80,7 @@ O que os testes verificam:
 - o banco de cobrança aceita só `billing-api` e `billing-worker`, nunca `auth-api`;
 - `AUTH_APPLICATIONS` segue o contrato do registro de aplicações (Tarefa 1 do plano E1);
 - todo remetente tem domínio SES;
+- a auth-api recebe `DATA_ENCRYPTION_KEY`, `REQUIRE_DATASTORE_TLS=true` e usa a imagem `-migrator` na migração;
 - produção exige `deletion_protection`, Multi-AZ e ECS Exec desligado.
 
 ## Provisionar um ambiente
@@ -94,18 +95,21 @@ O que os testes verificam:
    terraform apply homolog.tfplan
    ```
    No primeiro apply, as tasks ECS **não sobem** até a imagem e os segredos existirem. Isso é esperado.
-4. **Imagem:** build multi-arch (`docker buildx build --platform linux/arm64 ...`) e push para `ecr_repositories["plataforma/auth-api"]` com a tag de `auth_image_tag`. Ou ajuste `cpu_architecture = "X86_64"`.
+4. **Imagem:** `scripts/build-images.sh` (padrão `linux/arm64`) gera duas imagens: a de runtime `<repo>:<tag>` e a de migração `<repo>:<tag>-migrator`. Envie ambas para `ecr_repositories["plataforma/auth-api"]` com a tag de `auth_image_tag` (a task de migração usa o sufixo `-migrator`). Ou ajuste `cpu_architecture = "X86_64"`.
 5. **Preencher segredos** (fora do state):
    ```bash
    # Credenciais geradas pelo RDS
    aws secretsmanager get-secret-value --secret-id "$(terraform output -raw auth_db_master_secret_arn)" --query SecretString --output text
    # Montar a URL (proxy ou instância; sslmode obrigatório pelo force_ssl)
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/database-url \
-     --secret-string "postgresql://<user>:<senha-url-encoded>@$(terraform output -raw auth_db_endpoint):5432/authentication?sslmode=require&connection_limit=5"
+     --secret-string "postgresql://<user>:<senha-url-encoded>@$(terraform output -raw auth_db_endpoint):5432/authentication?sslmode=verify-full&sslrootcert=<caminho-do-bundle-RDS>&connection_limit=5"
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/jwt-private-key --secret-string file://keys/private.pem
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/jwt-public-key  --secret-string file://keys/public.pem
+   aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/data-encryption-key --secret-string "$(openssl rand -hex 32)"
    aws secretsmanager put-secret-value --secret-id plataforma-homolog/auth-api/google-client-secret --secret-string '...'
    ```
+   A stack define `REQUIRE_DATASTORE_TLS=true`: a app só sobe se `REDIS_TLS=true` e a `DATABASE_URL` tiver `sslmode` em `require`, `verify-ca` ou `verify-full`. `verify-full` valida o certificado do RDS (exige o bundle de CA na imagem); `require` apenas criptografa, sem validar o servidor, e é o mínimo aceito. `data-encryption-key` (64 hex) é obrigatória em produção; guarde-a com cuidado, pois perdê-la torna ilegíveis os dados já criptografados.
+
    Recomendação: criar um usuário de aplicação no Postgres (sem privilégio de superusuário) e usar esse usuário na `DATABASE_URL`, deixando o master só para administração.
 6. **Migração** (antes de cada deploy com mudança de schema):
    ```bash
@@ -121,12 +125,12 @@ Sem estas mudanças, a `auth-api` não roda nesta infraestrutura. Elas entram co
 
 | Item | Situação atual no código | Mudança |
 | --- | --- | --- |
-| Chaves JWT | lidas de arquivo (`JWT_PRIVATE_KEY_PATH`) | aceitar `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` com o PEM e manter o caminho como fallback local |
-| Migração | `CMD` do Dockerfile roda `prisma migrate deploy` no start | a stack sobrescreve o comando com `node dist/server.js`; migração via task one-off (passo 6) |
+| Chaves JWT | lidas de arquivo (`JWT_PRIVATE_KEY_PATH`) | **Resolvido na E0:** `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` (PEM) injetados por segredo; o caminho segue como fallback local |
+| Migração | `CMD` do Dockerfile roda `prisma migrate deploy` no start | **Resolvido na E0:** imagem separada `<tag>-migrator` (`scripts/build-images.sh`) usada pela task one-off (passo 6); o runtime roda `node dist/server.js` |
 | Registro de aplicações | `AUTH_APP_URLS` só com URL | `AUTH_APPLICATIONS` (Tarefa 1 do plano E1); a stack já injeta o JSON |
 | Redis TLS | `REDIS_TLS` existe, padrão `false` | a stack injeta `true`; conferir se o ioredis recebe `tls: {}` |
 | Métricas de e-mail por app | sem tag | opcional: enviar `SES_CONFIGURATION_SET` e a tag `application=<id>` no `SendEmail` para separar bounces por software |
-| Imagem ARM64 | build atual sem plataforma definida | build multi-arch ou `cpu_architecture = "X86_64"` |
+| Imagem ARM64 | build atual sem plataforma definida | **Resolvido na E0:** `scripts/build-images.sh` builda `linux/arm64` por padrão (ou use `cpu_architecture = "X86_64"`) |
 
 ## Portão E0 — como verificar na homologação
 

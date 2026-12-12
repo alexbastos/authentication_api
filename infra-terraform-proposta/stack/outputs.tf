@@ -42,3 +42,12 @@ output "commerce_event_bus_arn" {
 output "alarms_topic_arn" {
   value = module.alarms.sns_topic_arn
 }
+
+output "auth_runtime_contract" {
+  description = "Contrato de runtime da auth-api (segredos injetados, TLS exigido, tag da imagem de migração)."
+  value = {
+    secret_names          = keys(local.auth_secrets)
+    require_datastore_tls = local.auth_environment["REQUIRE_DATASTORE_TLS"]
+    migration_image_tag   = local.auth_migrator_tag
+  }
+}

@@ -152,6 +152,7 @@ resource "aws_ecs_task_definition" "migrate" {
 
   container_definitions = jsonencode([merge(local.base_container, {
     name    = "${var.name}-migrate"
+    image   = coalesce(var.migration_image, var.image)
     command = var.migration_command
   })])
 }
