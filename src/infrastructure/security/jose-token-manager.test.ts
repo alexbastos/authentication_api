@@ -5,7 +5,7 @@ import * as jose from "jose";
 import { afterEach, describe, expect, it } from "vitest";
 import { Role } from "../../domain/entities/role.entity.js";
 import { JoseTokenManager } from "./jose-token-manager.js";
-import type { JwtKeySource } from "./jwt-key-source.js";
+import { type JwtKeySource, jwtKeySourceFromEnv } from "./jwt-key-source.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -77,6 +77,25 @@ describe("JoseTokenManager key sources", () => {
 		await expect(manager.verifyAccessToken(token)).resolves.toMatchObject({
 			sub: "user-2",
 		});
+	});
+
+	it("verifyKeys accepts escaped-newline PEMs with a trailing newline", async () => {
+		const { privateKey, publicKey } = await jose.generateKeyPair("RS256", {
+			extractable: true,
+		});
+		const toEscapedPem = (pem: string) =>
+			`${pem.trim().replace(/\n/g, "\\n")}\n`;
+		const manager = new JoseTokenManager(
+			jwtKeySourceFromEnv({
+				JWT_PRIVATE_KEY: toEscapedPem(await jose.exportPKCS8(privateKey)),
+				JWT_PUBLIC_KEY: toEscapedPem(await jose.exportSPKI(publicKey)),
+				JWT_PRIVATE_KEY_PATH: "./unused-private.pem",
+				JWT_PUBLIC_KEY_PATH: "./unused-public.pem",
+			}),
+			"test-issuer",
+		);
+
+		await expect(manager.verifyKeys()).resolves.toBeUndefined();
 	});
 
 	it("verifyKeys accepts a matching key pair", async () => {

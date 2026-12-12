@@ -13,6 +13,17 @@ describe("normalizePem", () => {
 		expect(result.trimEnd().split("\n")).toHaveLength(3);
 	});
 
+	it("converts literal \\n sequences even with surrounding whitespace", () => {
+		const escaped =
+			"-----BEGIN PUBLIC KEY-----\\nABC\\n-----END PUBLIC KEY-----";
+
+		for (const raw of [`${escaped}\n`, `  \n${escaped}\r\n`]) {
+			expect(normalizePem(raw)).toBe(
+				"-----BEGIN PUBLIC KEY-----\nABC\n-----END PUBLIC KEY-----\n",
+			);
+		}
+	});
+
 	it("keeps real newlines untouched", () => {
 		const pem = "-----BEGIN PUBLIC KEY-----\nABC\n-----END PUBLIC KEY-----\n";
 

@@ -16,8 +16,11 @@ export interface JwtKeySource {
  * sure the text ends with a single line break.
  */
 export function normalizePem(raw: string): string {
-	const withNewlines = raw.includes("\n") ? raw : raw.replace(/\\n/g, "\n");
-	return `${withNewlines.trim()}\n`;
+	const trimmed = raw.trim();
+	const withNewlines = trimmed.includes("\n")
+		? trimmed
+		: trimmed.replace(/\\n/g, "\n");
+	return `${withNewlines}\n`;
 }
 
 export function jwtKeySourceFromEnv(
