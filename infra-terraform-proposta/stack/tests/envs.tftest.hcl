@@ -43,7 +43,8 @@ run "env_file_plans" {
   }
 
   assert {
-    condition     = alltrue([for a in values(var.applications) : contains(keys(var.ses_domains), split("@", a.from_address)[1])])
+    # ses_domains vazio = ambiente sem e-mail (homolog-lite sem domínio): nenhum remetente é verificado.
+    condition     = length(var.ses_domains) == 0 || alltrue([for a in values(var.applications) : contains(keys(var.ses_domains), split("@", a.from_address)[1])])
     error_message = "Todo from_address precisa de um domínio em ses_domains."
   }
 

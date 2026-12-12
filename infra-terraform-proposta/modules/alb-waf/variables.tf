@@ -15,8 +15,9 @@ variable "public_subnet_ids" {
 }
 
 variable "certificate_arn" {
-  description = "Certificado ACM do domínio da API (mesma região do ALB)."
+  description = "Certificado ACM do domínio da API (mesma região do ALB). null = ALB só HTTP, atrás do CloudFront."
   type        = string
+  default     = null
 }
 
 variable "deletion_protection" {

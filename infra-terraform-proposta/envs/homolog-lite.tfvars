@@ -9,32 +9,35 @@ azs                 = ["us-east-2a", "us-east-2b"]
 vpc_cidr            = "10.20.0.0/16"
 nat_per_az          = false
 
-api_domain      = "api.homolog.exemplo.com.br"
-certificate_arn = "arn:aws:acm:us-east-2:000000000000:certificate/SUBSTITUIR"
+# Sem domínio próprio: a API fica em https://<id>.cloudfront.net (output api_base_url); ALB só HTTP atrás do CloudFront.
+# JWT_ISSUER, AUTH_JWKS_URL e AUTH_TOKEN_URL derivam dessa URL. Para usar domínio: api_domain + certificate_arn.
+api_domain      = null
+certificate_arn = null
 route53_zone_id = null
 
-default_app_url      = "https://homolog.vetorthoplan.exemplo.com.br"
-default_from_address = "no-reply@vetorthoplan.exemplo.com.br"
+# Frontends rodando localmente. https é exigido pela auth e pela cobrança com NODE_ENV=production,
+# então o dev server precisa de HTTPS (Vite: @vitejs/plugin-basic-ssl ou mkcert).
+default_app_url      = "https://localhost:5173"
+default_from_address = "no-reply@homolog.invalid"
 
-ses_domains = {
-  "vetorthoplan.exemplo.com.br" = null
-  "segundoapp.exemplo.com.br"   = null
-}
+# Sem domínio, nenhuma identidade SES: fluxos que enviam e-mail (verificação, reset) falham na homologação.
+# Para habilitar, verificar um e-mail ou domínio no SES e ajustar from_address.
+ses_domains = {}
 
 applications = {
   vetorthoplan = {
-    app_url      = "https://homolog.vetorthoplan.exemplo.com.br"
+    app_url      = "https://localhost:5173"
     product_name = "VetOrthoPlan"
-    from_address = "no-reply@vetorthoplan.exemplo.com.br"
+    from_address = "no-reply@homolog.invalid"
     products     = ["vetorthoplan"]
-    cors_origins = ["https://homolog.vetorthoplan.exemplo.com.br"]
+    cors_origins = ["https://localhost:5173"]
   }
   segundo-app = {
-    app_url      = "https://homolog.segundoapp.exemplo.com.br"
+    app_url      = "https://localhost:5174"
     product_name = "Segundo App"
-    from_address = "no-reply@segundoapp.exemplo.com.br"
+    from_address = "no-reply@homolog.invalid"
     products     = ["segundo-app"]
-    cors_origins = ["https://homolog.segundoapp.exemplo.com.br"]
+    cors_origins = ["https://localhost:5174"]
   }
 }
 
@@ -53,9 +56,7 @@ auth_products             = "{\"vetorthoplan\":{\"audience\":\"vetorthoplan-api\
 default_product_id        = "vetorthoplan"
 product_entry_enforcement = "observe"
 
-auth_extra_environment = {
-  JWT_ISSUER = "https://api.homolog.exemplo.com.br"
-}
+auth_extra_environment = {}
 
 auth_db = {
   instance_class = "db.t4g.micro"
@@ -76,9 +77,9 @@ asaas_base_url           = "https://api-sandbox.asaas.com/v3" # sandbox do Asaas
 billing_products = {
   vetorthoplan = {
     audience    = "vetorthoplan-api" # igual à audiência do produto em auth_products
-    success_url = "https://app.homolog.exemplo.com.br/assinatura/sucesso"
-    cancel_url  = "https://app.homolog.exemplo.com.br/assinatura/cancelada"
-    expired_url = "https://app.homolog.exemplo.com.br/assinatura/expirada"
+    success_url = "https://localhost:5173/assinatura/sucesso"
+    cancel_url  = "https://localhost:5173/assinatura/cancelada"
+    expired_url = "https://localhost:5173/assinatura/expirada"
   }
 }
 deletion_protection    = false

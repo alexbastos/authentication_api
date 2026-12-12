@@ -6,6 +6,16 @@ terraform {
   }
 }
 
+locals {
+  # Sem certificado = origem do CloudFront: ALB só em HTTP, aceitando apenas a prefix list do CloudFront.
+  tls = var.certificate_arn != null
+}
+
+data "aws_ec2_managed_prefix_list" "cloudfront" {
+  count = local.tls ? 0 : 1
+  name  = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
 resource "aws_security_group" "alb" {
   name        = "${var.name}-alb"
   description = "ALB publico"
@@ -13,6 +23,7 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "https" {
+  count             = local.tls ? 1 : 0
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -22,7 +33,8 @@ resource "aws_vpc_security_group_ingress_rule" "https" {
 
 resource "aws_vpc_security_group_ingress_rule" "http" {
   security_group_id = aws_security_group.alb.id
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = local.tls ? "0.0.0.0/0" : null
+  prefix_list_id    = local.tls ? null : data.aws_ec2_managed_prefix_list.cloudfront[0].id
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
@@ -51,17 +63,33 @@ resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.this.arn
   port              = 80
   protocol          = "HTTP"
-  default_action {
-    type = "redirect"
-    redirect {
-      port        = "443"
-      protocol    = "HTTPS"
-      status_code = "HTTP_301"
+  # Com TLS: redireciona para 443. Sem TLS (origem do CloudFront): as regras dos serviços ficam aqui e o resto é 404.
+  dynamic "default_action" {
+    for_each = local.tls ? [1] : []
+    content {
+      type = "redirect"
+      redirect {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
+    }
+  }
+  dynamic "default_action" {
+    for_each = local.tls ? [] : [1]
+    content {
+      type = "fixed-response"
+      fixed_response {
+        content_type = "application/json"
+        message_body = "{\"statusCode\":404,\"error\":\"Not Found\"}"
+        status_code  = "404"
+      }
     }
   }
 }
 
 resource "aws_lb_listener" "https" {
+  count             = local.tls ? 1 : 0
   load_balancer_arn = aws_lb.this.arn
   port              = 443
   protocol          = "HTTPS"

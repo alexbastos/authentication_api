@@ -208,3 +208,38 @@ run "one_task_per_service" {
     error_message = "1 tarefa por serviço."
   }
 }
+
+# Sem domínio próprio: CloudFront (certificado *.cloudfront.net) na frente de um ALB só HTTP.
+run "cloudfront_without_domain" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.api) == 1 && module.edge.tls_listener_enabled == false
+    error_message = "Sem api_domain: CloudFront criado e ALB sem listener HTTPS."
+  }
+
+  assert {
+    condition     = aws_cloudfront_distribution.api[0].default_cache_behavior[0].viewer_protocol_policy == "redirect-to-https" && aws_cloudfront_distribution.api[0].viewer_certificate[0].cloudfront_default_certificate == true
+    error_message = "CloudFront deve forçar HTTPS com o certificado padrão."
+  }
+
+  assert {
+    condition     = module.edge.http_ingress_from_cloudfront_only == true
+    error_message = "Sem domínio, a porta 80 do ALB só aceita a prefix list de origem do CloudFront."
+  }
+
+  assert {
+    condition     = module.auth_api.listener_header_condition == "X-Origin-Verify" && module.billing_api[0].listener_header_condition == "X-Origin-Verify"
+    error_message = "As regras do ALB devem exigir o cabeçalho secreto que só o CloudFront envia."
+  }
+
+  assert {
+    condition     = length(module.auth_api.listener_host_headers) == 0
+    error_message = "Sem domínio, as regras não filtram por host (CloudFront envia o host do ALB)."
+  }
+
+  assert {
+    condition     = !contains(keys(var.auth_extra_environment), "JWT_ISSUER")
+    error_message = "Sem domínio, JWT_ISSUER vem da URL do CloudFront (não fixar no tfvars)."
+  }
+}

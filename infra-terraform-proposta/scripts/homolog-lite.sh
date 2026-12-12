@@ -55,13 +55,9 @@ tf_init() {
   tf init -input=false -reconfigure -backend-config="$BACKEND_FILE" >/dev/null
 }
 
-api_domain() {
-  sed -nE 's/^api_domain[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$VAR_FILE"
-}
-
 check_placeholders() {
   if grep -qE 'SUBSTITUIR|exemplo\.com\.br|000000000000' "$VAR_FILE"; then
-    die "envs/homolog-lite.tfvars ainda tem valores de exemplo (api_domain, certificate_arn, ses_domains, URLs). Preencha antes do up."
+    die "envs/homolog-lite.tfvars ainda tem valores de exemplo (ex.: auth_image_tag/billing_image_tag = SUBSTITUIR-git-sha). Preencha antes do up."
   fi
 }
 
@@ -99,28 +95,30 @@ cmd_up() {
   rm -f "${STACK_DIR}/${PLAN_FILE}"
   cat <<NEXT
 
-Infra no ar. Antes das migrações, confira:
+Infra no ar. API: $(tf output -raw api_base_url)
+Antes das migrações, confira:
   - imagens no ECR com as tags de auth_image_tag/billing_image_tag (e os sufixos -migrator);
   - segredos preenchidos (README, "Provisionar um ambiente", passo 5; DATABASE_URL com sslmode=require);
-  - CNAME ${API_DOMAIN:-<api_domain>} -> $(tf output -raw alb_dns_name).
+  - com api_domain: CNAME/alias do domínio -> $(tf output -raw alb_dns_name). Sem domínio não há DNS a criar.
 Depois: $(basename "$0") migrate && $(basename "$0") smoke
 NEXT
 }
 
 cmd_smoke() {
-  local host fails=0 code
-  host="$(api_domain)"; [[ -n "$host" ]] || die "api_domain não encontrado em ${VAR_FILE}"
+  local base fails=0 code
+  check_account; tf_init
+  base="$(tf output -raw api_base_url)" || die "output api_base_url indisponível (a stack está no ar?)"
   check() {
     local label="$1" expected="$2"; shift 2
     code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$@" || echo 000)"
     if [[ "$code" == "$expected" ]]; then printf 'PASS  %s (%s)\n' "$label" "$code"
     else printf 'FAIL  %s (esperado %s, veio %s)\n' "$label" "$expected" "$code"; fails=$((fails + 1)); fi
   }
-  check "health auth-api" 200 "https://${host}/health/authentication_api"
-  check "health billing-api" 200 "https://${host}/health/billing_api"
-  check "JWKS" 200 "https://${host}/authentication_api/api/v1/auth/.well-known/jwks.json"
+  check "health auth-api" 200 "${base}/health/authentication_api"
+  check "health billing-api" 200 "${base}/health/billing_api"
+  check "JWKS" 200 "${base}/authentication_api/api/v1/auth/.well-known/jwks.json"
   check "webhook Asaas com token inválido" 401 -X POST -H 'Content-Type: application/json' \
-    -H 'asaas-access-token: token-invalido-smoke' -d '{}' "https://${host}/billing_api/api/v1/webhooks/asaas"
+    -H 'asaas-access-token: token-invalido-smoke' -d '{}' "${base}/billing_api/api/v1/webhooks/asaas"
   [[ "$fails" == 0 ]] || exit 1
 }
 
@@ -160,7 +158,6 @@ while [[ $# -gt 0 ]]; do
     *) die "opção desconhecida: $1" ;;
   esac
 done
-API_DOMAIN="$(api_domain)"
 
 case "$COMMAND" in
   up) cmd_up ;;

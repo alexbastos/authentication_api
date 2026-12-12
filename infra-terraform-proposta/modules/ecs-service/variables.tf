@@ -130,6 +130,15 @@ variable "host_headers" {
   default = []
 }
 
+variable "required_http_header" {
+  description = "Cabeçalho exigido pela regra do ALB (ex.: segredo de origem do CloudFront). null = sem exigência."
+  type = object({
+    name  = string
+    value = string
+  })
+  default = null
+}
+
 variable "alb_security_group_id" {
   type    = string
   default = null

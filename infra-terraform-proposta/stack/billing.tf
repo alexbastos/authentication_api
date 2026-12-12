@@ -47,9 +47,6 @@ module "billing_messaging" {
 }
 
 locals {
-  # Mesmo valor que a auth-api usa em JWT_ISSUER (vem de auth_extra_environment; padrão da auth: "authentication-api").
-  auth_issuer = lookup(var.auth_extra_environment, "JWT_ISSUER", "authentication-api")
-
   # Porta em que a billing_api escuta (PORT da app; EXPOSE 3100 no Dockerfile).
   billing_api_port = 3100
 
@@ -57,12 +54,12 @@ locals {
     NODE_ENV      = "production"
     PORT          = tostring(local.billing_api_port)
     AWS_REGION    = var.region
-    AUTH_JWKS_URL = "https://${var.api_domain}/authentication_api/api/v1/auth/.well-known/jwks.json"
+    AUTH_JWKS_URL = "${local.api_base_url}/authentication_api/api/v1/auth/.well-known/jwks.json"
     AUTH_ISSUER   = local.auth_issuer
     # Atrás do ALB: confiar só no salto do ALB em X-Forwarded-For (IP real nos limites de taxa).
     TRUST_PROXY = "1"
     # Uso na E5 (client_credentials); a billing_api da E4 não lê AUTH_TOKEN_URL nem AUTH_CLIENT_SECRET.
-    AUTH_TOKEN_URL     = "https://${var.api_domain}/oauth/token"
+    AUTH_TOKEN_URL     = "${local.api_base_url}/oauth/token"
     BILLING_AUDIENCE   = "billing-api"
     BILLING_PRODUCTS   = jsonencode({ for id, p in var.billing_products : id => { audience = p.audience, successUrl = p.success_url, cancelUrl = p.cancel_url, expiredUrl = p.expired_url } })
     ALLOWED_PRODUCTS   = join(",", distinct(flatten([for a in values(var.applications) : a.products])))
@@ -120,10 +117,11 @@ module "billing_api" {
   container_port         = local.billing_api_port
   health_check_path      = "/health/billing_api"
   attach_to_alb          = true
-  listener_arn           = module.edge.https_listener_arn
+  listener_arn           = module.edge.listener_arn
   listener_priority      = 200
   path_patterns          = ["/billing_api/*", "/health/billing_api"]
-  host_headers           = [var.api_domain]
+  host_headers           = local.alb_host_headers
+  required_http_header   = local.alb_origin_header
   alb_security_group_id  = module.edge.security_group_id
   min_count              = var.billing_api_min_count
   max_count              = var.billing_api_max_count

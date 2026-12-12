@@ -63,6 +63,25 @@ variables {
   deletion_protection = false
 }
 
+run "custom_domain_uses_alb_tls_without_cloudfront" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.api) == 0 && module.edge.tls_listener_enabled == true && module.edge.http_ingress_from_cloudfront_only == false
+    error_message = "Com api_domain: sem CloudFront, ALB com HTTPS aberto à internet."
+  }
+
+  assert {
+    condition     = tolist(module.auth_api.listener_host_headers) == tolist(["api.test.example"]) && module.auth_api.listener_header_condition == null
+    error_message = "Com domínio, as regras filtram pelo host e não exigem cabeçalho de origem."
+  }
+
+  assert {
+    condition     = local.auth_environment["JWT_ISSUER"] == "https://api.test.example"
+    error_message = "Sem JWT_ISSUER explícito, o emissor é a URL pública da API."
+  }
+}
+
 run "billing_disabled_creates_no_billing_resources" {
   command = plan
 
@@ -274,4 +293,34 @@ run "allowed_account_ids_rejects_invalid" {
   }
 
   expect_failures = [var.allowed_account_ids]
+}
+
+run "certificate_without_domain_is_rejected" {
+  command = plan
+  variables {
+    api_domain = null
+    enable_waf = false
+  }
+  expect_failures = [var.certificate_arn]
+}
+
+run "waf_behind_cloudfront_is_rejected" {
+  command = plan
+  variables {
+    api_domain      = null
+    certificate_arn = null
+    enable_waf      = true
+  }
+  expect_failures = [var.enable_waf]
+}
+
+run "webhook_allowlist_behind_cloudfront_is_rejected" {
+  command = plan
+  variables {
+    api_domain                    = null
+    certificate_arn               = null
+    enable_waf                    = false
+    payment_webhook_allowed_cidrs = ["203.0.113.0/24"]
+  }
+  expect_failures = [var.payment_webhook_allowed_cidrs]
 }

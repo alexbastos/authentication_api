@@ -1,3 +1,8 @@
+output "api_base_url" {
+  description = "URL pública da API: https://<api_domain> ou https://<id>.cloudfront.net sem domínio próprio."
+  value       = local.api_base_url
+}
+
 output "alb_dns_name" {
   value = module.edge.alb_dns_name
 }

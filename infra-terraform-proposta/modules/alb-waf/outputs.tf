@@ -14,8 +14,17 @@ output "alb_zone_id" {
   value = aws_lb.this.zone_id
 }
 
-output "https_listener_arn" {
-  value = aws_lb_listener.https.arn
+output "listener_arn" {
+  description = "Listener onde os serviços registram regras: HTTPS com certificado, HTTP atrás do CloudFront."
+  value       = local.tls ? aws_lb_listener.https[0].arn : aws_lb_listener.http.arn
+}
+
+output "tls_listener_enabled" {
+  value = length(aws_lb_listener.https) > 0
+}
+
+output "http_ingress_from_cloudfront_only" {
+  value = aws_vpc_security_group_ingress_rule.http.cidr_ipv4 == null && length(data.aws_ec2_managed_prefix_list.cloudfront) == 1
 }
 
 output "security_group_id" {

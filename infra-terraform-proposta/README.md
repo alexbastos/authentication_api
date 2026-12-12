@@ -171,6 +171,9 @@ NAT Gateway, ALB, interface endpoints (6 × 2 AZs) e RDS/Redis `t4g.micro` são 
 | RDS backup / `deletion_protection` / snapshot final | 3 dias / `false` / sem snapshot | 1 dia / `false` / sem snapshot |
 | Retenção de logs | 14 dias | 3 dias |
 | Cobrança | desligada | ligada, com `billing_checkout_enabled = false` |
+| Domínio da API | `api_domain` + ACM no ALB | sem domínio: CloudFront `https://<id>.cloudfront.net` (output `api_base_url`) |
+| Frontends | domínios de homolog | `https://localhost:5173` e `:5174` (dev server com HTTPS) |
+| E-mail (SES) | domínios verificados | nenhuma identidade (`ses_domains = {}`): envio de e-mail falha |
 
 Cuidados do perfil lite:
 - **Sem NAT, IP público é obrigatório**: sem ele o pull do ECR e as chamadas ao Asaas falham e a tarefa fica em `PENDING`. Os SGs das tarefas só aceitam o ALB, então o IP público não expõe as portas da aplicação.
@@ -178,15 +181,18 @@ Cuidados do perfil lite:
 - **Fargate Spot** pode ser interrompido. Para forçar capacidade sob demanda: `fargate_spot = false` e `apply`, ou `aws ecs update-service --force-new-deployment --capacity-provider-strategy capacityProvider=FARGATE,weight=1,base=1`.
 - **Ordem do destroy**: com `force_delete` no ECR, `force_destroy` no bucket de avatares (ligado sempre que `deletion_protection = false`) e sem snapshot final, o `terraform destroy` não deixa custo residual, mas apaga os dados.
 - **Mesmo `environment`**: o lite usa `environment = "homolog"` (nomes e tag `Environment=homolog` iguais aos da homolog completa). Os dois não podem estar no ar ao mesmo tempo, e filtros de limpeza usam `Environment=homolog`.
+- **Sem domínio (CloudFront)**: com `api_domain = null` e `certificate_arn = null`, a stack cria um CloudFront com o certificado padrão `*.cloudfront.net` na frente do ALB. O ALB fica só em HTTP, a porta 80 aceita apenas a prefix list `com.amazonaws.global.cloudfront.origin-facing` e as regras dos serviços exigem o cabeçalho `X-Origin-Verify`, um segredo que só o CloudFront injeta. `JWT_ISSUER`, `AUTH_JWKS_URL` e `AUTH_TOKEN_URL` derivam de `api_base_url`. Cache desligado, e cabeçalhos, cookies e query string são repassados. Limites, aceitáveis só em homologação: (1) o trecho CloudFront → ALB é HTTP; (2) a aplicação vê o IP da borda do CloudFront como cliente, então os rate limits valem por borda; (3) WAF e allowlist do webhook não funcionam e as validações recusam `enable_waf = true` ou `payment_webhook_allowed_cidrs` sem `api_domain`. A URL do CloudFront muda a cada `destroy`/`up`: reconfigure o webhook no Asaas sandbox e o `VITE_API_URL` dos frontends a cada ciclo. Tokens emitidos num ciclo não valem no seguinte, porque o issuer muda.
+- **Frontends locais**: a auth e a cobrança exigem `https` em `appUrl` e nas URLs de retorno com `NODE_ENV=production`, por isso os tfvars usam `https://localhost:<porta>`. O dev server precisa de HTTPS (Vite: `@vitejs/plugin-basic-ssl` ou mkcert). O Asaas pode recusar URLs de retorno em `localhost`; o checkout segue desligado.
+- **Sem e-mail**: `ses_domains = {}` não cria identidade SES. Verificação de e-mail e reset de senha falham até verificar um remetente (e-mail ou domínio) e ajustar `from_address`.
 - **State separado**: `envs/homolog-lite.backend.hcl` usa a chave `homolog-lite/stack.tfstate` no mesmo bucket.
 
 Ciclo de uso (perfil AWS `plataforma` por padrão, o script recusa outra conta):
 
 ```bash
 scripts/homolog-lite.sh up       # plan + confirmação + apply; recusa tfvars com valores de exemplo
-# imagens no ECR, segredos (passo 5) e CNAME api_domain -> alb_dns_name
+# imagens no ECR e segredos (passo 5); com api_domain, também o CNAME -> alb_dns_name
 scripts/homolog-lite.sh migrate  # tasks de migração da auth e da cobrança, espera exit 0
-scripts/homolog-lite.sh smoke    # health auth/billing, JWKS, webhook com token inválido = 401
+scripts/homolog-lite.sh smoke    # via api_base_url: health auth/billing, JWKS, webhook com token inválido = 401
 scripts/homolog-lite.sh down     # destroy + lista o que ainda tem Environment=homolog
 scripts/homolog-lite.sh status   # recursos com a tag e custo do mês por serviço
 ```

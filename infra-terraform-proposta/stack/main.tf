@@ -44,6 +44,7 @@ locals {
     REDIS_PORT            = "6379"
     REDIS_TLS             = local.redis_managed ? "true" : "false"
     REQUIRE_DATASTORE_TLS = "true"
+    JWT_ISSUER            = local.auth_issuer
     EMAIL_PROVIDER        = "ses"
     AWS_REGION            = var.region
     SES_CONFIGURATION_SET = module.ses.configuration_set_name
@@ -71,6 +72,16 @@ locals {
   }
 
   cors_origins = distinct(flatten([for a in values(var.applications) : a.cors_origins]))
+
+  # Sem domínio próprio, a URL pública é a do CloudFront (cdn.tf).
+  use_cloudfront = var.api_domain == null
+  api_host       = local.use_cloudfront ? aws_cloudfront_distribution.api[0].domain_name : var.api_domain
+  api_base_url   = "https://${local.api_host}"
+  # Mesmo valor nos dois lados: JWT_ISSUER da auth e AUTH_ISSUER da cobrança. Padrão: a URL pública da API.
+  auth_issuer = lookup(var.auth_extra_environment, "JWT_ISSUER", local.api_base_url)
+
+  alb_host_headers  = local.use_cloudfront ? [] : [var.api_domain]
+  alb_origin_header = local.use_cloudfront ? { name = "X-Origin-Verify", value = random_password.origin_verify[0].result } : null
 }
 
 data "aws_caller_identity" "current" {}
@@ -263,10 +274,11 @@ module "auth_api" {
   container_port         = 3000
   health_check_path      = "/health/authentication_api"
   attach_to_alb          = true
-  listener_arn           = module.edge.https_listener_arn
+  listener_arn           = module.edge.listener_arn
   listener_priority      = 100
   path_patterns          = ["/authentication_api/*", "/health/authentication_api", "/oauth/*"]
-  host_headers           = [var.api_domain]
+  host_headers           = local.alb_host_headers
+  required_http_header   = local.alb_origin_header
   alb_security_group_id  = module.edge.security_group_id
   enable_execute_command = var.enable_execute_command
   log_retention_days     = var.log_retention_days

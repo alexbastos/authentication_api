@@ -46,3 +46,12 @@ output "capacity_provider_strategy" {
 output "sidecar_names" {
   value = [for s in var.sidecar_containers : s.name]
 }
+
+output "listener_host_headers" {
+  value = var.host_headers
+}
+
+output "listener_header_condition" {
+  description = "Nome do cabeçalho exigido pela regra do ALB (o valor é segredo e não sai aqui)."
+  value       = var.required_http_header == null ? null : var.required_http_header.name
+}

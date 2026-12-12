@@ -222,6 +222,17 @@ resource "aws_lb_listener_rule" "this" {
       }
     }
   }
+
+  # Origem atrás do CloudFront: só encaminha requisições com o cabeçalho secreto que o CloudFront injeta.
+  dynamic "condition" {
+    for_each = var.required_http_header != null ? [1] : []
+    content {
+      http_header {
+        http_header_name = var.required_http_header.name
+        values           = [var.required_http_header.value]
+      }
+    }
+  }
 }
 
 # ─── Serviço ─────────────────────────────────────────────────────────────

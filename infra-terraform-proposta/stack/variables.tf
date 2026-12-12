@@ -55,6 +55,12 @@ variable "enable_waf" {
   description = "false = sem WAFv2 (Web ACL, associação e logs)."
   type        = bool
   default     = true
+
+  validation {
+    # Atrás do CloudFront o WAF regional do ALB só vê IPs do CloudFront: o rate limit bloquearia a própria borda.
+    condition     = !(var.enable_waf && var.api_domain == null)
+    error_message = "enable_waf exige api_domain (sem domínio a API fica atrás do CloudFront e o WAF do ALB não vê o IP real)."
+  }
 }
 
 variable "redis_mode" {
@@ -91,18 +97,31 @@ variable "ecr_force_delete" {
 
 # ─── DNS / TLS ───────────────────────────────────────────────────────────
 variable "api_domain" {
-  description = "Domínio público da API (ex.: api.homolog.exemplo.com.br)."
+  description = "Domínio público da API (ex.: api.homolog.exemplo.com.br). null = sem domínio próprio: a API fica em https://<id>.cloudfront.net."
   type        = string
+  default     = null
 }
 
 variable "certificate_arn" {
-  type = string
+  description = "Certificado ACM do api_domain. Obrigatório com api_domain; deve ser null sem ele."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = (var.api_domain == null) == (var.certificate_arn == null)
+    error_message = "api_domain e certificate_arn andam juntos: ambos preenchidos (ALB com TLS) ou ambos null (CloudFront)."
+  }
 }
 
 variable "route53_zone_id" {
   description = "Zona do api_domain. null = criar o registro DNS manualmente."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.route53_zone_id == null || var.api_domain != null
+    error_message = "route53_zone_id exige api_domain."
+  }
 }
 
 # ─── Aplicações clientes (fonte única para SES, CORS e AUTH_APPLICATIONS) ─
@@ -309,6 +328,11 @@ variable "billing_worker_max_count" {
 variable "payment_webhook_allowed_cidrs" {
   type    = list(string)
   default = []
+
+  validation {
+    condition     = length(var.payment_webhook_allowed_cidrs) == 0 || var.api_domain != null
+    error_message = "A allowlist do webhook exige api_domain (atrás do CloudFront o ALB não vê o IP do Asaas)."
+  }
 }
 
 # ─── Proteção e operação ─────────────────────────────────────────────────
