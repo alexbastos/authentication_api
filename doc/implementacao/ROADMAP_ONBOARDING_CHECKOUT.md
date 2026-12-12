@@ -9,7 +9,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluído · `[!]` bloqu
 | E0. Fundação AWS e decisões | `infra-terraform-proposta/` (futuro projeto próprio) | [README da proposta](../../infra-terraform-proposta/README.md) | `[ ]` |
 | E1. E-mail por aplicação | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
 | E2. Onboarding global | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
-| E3. Entrada no produto | `authentication_api` | escrever após portão E2 | `[ ]` |
+| E3. Entrada no produto | `authentication_api` | [Plano E3](../../docs/superpowers/plans/2026-12-12-etapa-3-entrada-no-produto.md) | `[~]` |
 | E4. Serviço de cobrança | `billing_api` (novo) | escrever após spike Asaas da E0 | `[ ]` |
 | E5. Acesso comercial na API do produto | API clínica | escrever após contrato E4 | `[ ]` |
 | E6. Painel e segundo software | `authentication_api` + painel | escrever após E3 | `[ ]` |
@@ -114,19 +114,33 @@ Registro: _(PRs, saídas, datas)_ — Tarefa 11: script de backfill e teste de i
 
 ---
 
-## E3. Entrada no produto (plano a escrever após E2)
+## E3. Entrada no produto
 
-Escopo previsto
-- Tabela `organization_products (organization_id, product_id, status, created_by, created_at)` com `UNIQUE(organization_id, product_id)`
-- Registro de aplicações com `products[]` permitidos (já previsto em `AUTH_APPLICATIONS`)
-- `org_invitations.application_id` e unicidade de convite pendente por (organização, e-mail)
-- Token de organização com audiência do produto; recusa quando a organização não entrou no produto
-- Aceites com escopo de aplicação/produto em `user_consents.scope`
+**Objetivo:** a organização entra explicitamente num produto antes de receber tokens para ele; token de organização com audiência e `product_id` do produto; convite rastreado pelo software de origem e único por (organização, e-mail).
 
-Portão E3 (rascunho)
+Entregas (plano detalhado)
+- [x] Registro de produtos: `AUTH_PRODUCTS`, `DEFAULT_PRODUCT_ID`, `PRODUCT_ENTRY_ENFORCEMENT` (`observe` | `enforce`, default `observe`); a API não sobe com audiências em conflito
+- [x] Variáveis Terraform `auth_products`, `default_product_id`, `product_entry_enforcement` (o binário `terraform` não estava disponível localmente: rodar `terraform fmt`, `validate` e `test` onde ele existir)
+- [x] Migração aditiva: tabela `organization_products`, `refresh_tokens.product_id`, `org_invitations.application_id` e `revoked_at`, índice único parcial de convite pendente (a migração revoga convites pendentes duplicados pré-existentes, mantendo o mais recente)
+- [x] `POST`/`GET /organizations/:orgId/products` (`OWNER`/`ADMIN` registram; qualquer membro lista; aceite dos termos do produto com escopo `product:<id>`)
+- [x] `POST /auth/organizations/:orgId/token` com `{ productId }` opcional: token com audiência do produto e claim `product_id`; refresh revalida a entrada; chamada legada em `observe` registra `product_entry_would_block`
+- [x] Convites com `applicationId` opcional (desconhecido → `400 AUTH_APP_URL_UNCONFIGURED`), um pendente por (organização, e-mail) → `409 INVITATION_ALREADY_PENDING`, pendente expirado é revogado ao convidar de novo
+- [x] Backfill `scripts/backfill-product-entries.sql` com seção `VERIFICATION`
+- [x] README (seção "Entrada no produto") e OpenAPI
+
+Portão E3
 - [ ] Organização com entrada só no produto A → token para o produto B recusado
 - [ ] Usuário já concluído entra em um segundo software sem reabrir o onboarding global
 - [ ] Convite rastreado pelo software de origem
+- [ ] Backfill em cópia de homologação com verificação = 0: organizações ativas sem entrada no produto e convites pendentes duplicados (duas primeiras queries da seção `VERIFICATION`)
+- [ ] Ensaio em homologação: `PRODUCT_ENTRY_ENFORCEMENT=observe` (logs `product_entry_would_block` acompanhados e sem ocorrências inesperadas) → `enforce`
+- [ ] `terraform fmt`, `validate` e `test` da pilha rodados onde o binário exista
+
+Rollback: `PRODUCT_ENTRY_ENFORCEMENT=observe` volta a aceitar a chamada legada sem entrada; a migração é só aditiva (colunas nulas, tabela nova, índice parcial), sem necessidade de reverter dados.
+
+Ordem de deploy: migrar (`npm run db:migrate:prod`) → deploy da API com `AUTH_PRODUCTS` e `PRODUCT_ENTRY_ENFORCEMENT=observe` → backfill (`psql "$DATABASE_URL" -v product_id=vetorthoplan -f scripts/backfill-product-entries.sql`, idempotente, em transação) → queries de verificação (mesmo arquivo, seção `VERIFICATION`, somente `SELECT`; as duas primeiras devem retornar 0) → acompanhar logs `product_entry_would_block` → `PRODUCT_ENTRY_ENFORCEMENT=enforce`. Documentação: seção "Entrada no produto" do README e OpenAPI (`/docs`).
+
+Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de homologação. Evidência automatizada: `backfill-product-entries.int.test.ts` (backfill, idempotência, verificação = 0), `product-entry-openapi.contract.test.ts` (contrato OpenAPI), `organization-product.contract.test.ts`, `organization-token.contract.test.ts`, `organization-product.int.test.ts`, `product-token.int.test.ts`, `org-invitation-pending.int.test.ts`.
 
 ---
 
