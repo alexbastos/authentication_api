@@ -181,3 +181,83 @@ describe("parseEnv datastore TLS", () => {
 		}
 	});
 });
+
+describe("parseEnv AUTH_APPLICATIONS", () => {
+	const app = {
+		appUrl: "https://vet.example",
+		productName: "VetOrthoPlan",
+		fromAddress: "no-reply@vet.example",
+		products: ["vetorthoplan"],
+	};
+	const apps = (value: unknown) => ({
+		...base,
+		AUTH_APPLICATIONS: JSON.stringify(value),
+	});
+	const messages = (r: ReturnType<typeof parseEnv>) =>
+		r.success ? [] : r.issues.map((i) => `${i.path}: ${i.message}`);
+
+	it("defaults to {} and APP_PRODUCT_NAME to 'Sua conta'", () => {
+		const result = parseEnv(base);
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.AUTH_APPLICATIONS).toEqual({});
+			expect(result.data.APP_PRODUCT_NAME).toBe("Sua conta");
+		}
+	});
+
+	it("accepts a valid registry with optional https logoUrl", () => {
+		const result = parseEnv(
+			apps({ vetorthoplan: { ...app, logoUrl: "https://vet.example/l.png" } }),
+		);
+		expect(result.success).toBe(true);
+	});
+
+	it("rejects http appUrl in production", () => {
+		const result = parseEnv({
+			...apps({ vetorthoplan: { ...app, appUrl: "http://vet.example" } }),
+			NODE_ENV: "production",
+		});
+		expect(result.success).toBe(false);
+		expect(messages(result).join("|")).toContain("AUTH_APPLICATIONS");
+	});
+
+	it("rejects appUrl with query or hash", () => {
+		expect(
+			parseEnv(apps({ a: { ...app, appUrl: "https://vet.example/?x=1" } }))
+				.success,
+		).toBe(false);
+		expect(
+			parseEnv(apps({ a: { ...app, appUrl: "https://vet.example/#x" } }))
+				.success,
+		).toBe(false);
+	});
+
+	it("rejects invalid JSON without echoing it", () => {
+		const result = parseEnv({ ...base, AUTH_APPLICATIONS: "{secret-not-json" });
+		expect(result.success).toBe(false);
+		expect(JSON.stringify(messages(result))).not.toContain("secret-not-json");
+		expect(messages(result).join("|")).toContain("AUTH_APPLICATIONS");
+	});
+
+	it("rejects invalid ids, non-email sender and non-https logoUrl", () => {
+		expect(parseEnv(apps({ "Bad Id": app })).success).toBe(false);
+		expect(
+			parseEnv(apps({ a: { ...app, fromAddress: "not-an-email" } })).success,
+		).toBe(false);
+		expect(
+			parseEnv(apps({ a: { ...app, logoUrl: "http://vet.example/l.png" } }))
+				.success,
+		).toBe(false);
+		expect(
+			parseEnv(apps({ a: { ...app, logoUrl: "javascript:alert(1)" } })).success,
+		).toBe(false);
+	});
+
+	it("requires fromAddress and productName per application", () => {
+		const { fromAddress: _f, ...noFrom } = app;
+		expect(parseEnv(apps({ a: noFrom })).success).toBe(false);
+		expect(parseEnv(apps({ a: { ...app, productName: "" } })).success).toBe(
+			false,
+		);
+	});
+});

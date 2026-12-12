@@ -52,6 +52,38 @@ const authAppUrls = z.preprocess((value) => {
   }
 }, z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/), z.string().url()).default({}));
 
+const applicationIdPattern = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+
+const authApplicationEntry = z
+  .object({
+    appUrl: z.string().url(),
+    productName: z.string().trim().min(1).max(100),
+    fromAddress: z.string().email(),
+    products: z.array(z.string().min(1).max(80)).default([]),
+    // Goes into e-mail HTML: https only in every environment.
+    logoUrl: z
+      .string()
+      .url()
+      .refine((value) => value.startsWith('https://'), 'logoUrl must be an https URL')
+      .optional(),
+  })
+  .strict();
+
+// Invalid JSON is reported as an issue (never defaulted) and the raw value is never echoed.
+const authApplications = z
+  .string()
+  .default('{}')
+  .transform((value, context) => {
+    if (value.trim() === '') return {};
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'AUTH_APPLICATIONS must be valid JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.record(z.string().regex(applicationIdPattern), authApplicationEntry));
+
 // Returns [] instead of throwing so the parsed URL (which holds the password) never reaches an error.
 function safeSslmodes(databaseUrl: string): string[] {
   try {
@@ -112,6 +144,10 @@ const envSchema = z.object({
   APP_URL: z.string().default('http://localhost:3001'),
   // Optional allowlist for app-specific account email links.
   AUTH_APP_URLS: authAppUrls,
+  // Per-application branding: { "<id>": { appUrl, productName, fromAddress, products, logoUrl? } }.
+  AUTH_APPLICATIONS: authApplications,
+  // Product name used in account e-mails when no applicationId is sent (legacy clients).
+  APP_PRODUCT_NAME: z.string().trim().min(1).max(100).default('Sua conta'),
 
   // Email Configuration
   EMAIL_PROVIDER: z.enum(['console', 'ses']).default('console'),
@@ -190,6 +226,21 @@ const envSchema = z.object({
         code: z.ZodIssueCode.custom,
         path: ['AUTH_APP_URLS'],
         message: `Invalid verification frontend URL configured for application ${applicationId}`,
+      });
+    }
+  }
+  for (const [applicationId, application] of Object.entries(env.AUTH_APPLICATIONS ?? {})) {
+    // Zod may still run this refinement after a field-level failure; malformed entries already carry their own issue.
+    if (!URL.canParse(String(application?.appUrl))) continue;
+    const parsed = new URL(application.appUrl);
+    if (
+      (env.NODE_ENV === 'production' && parsed.protocol !== 'https:') ||
+      !['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['AUTH_APPLICATIONS'],
+        message: `Invalid frontend URL configured for application ${applicationId}`,
       });
     }
   }
