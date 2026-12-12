@@ -211,6 +211,12 @@ export class InvitationNotFoundError extends DomainError {
   }
 }
 
+export class InvitationAlreadyPendingError extends DomainError {
+  constructor() {
+    super('A pending invitation already exists for this email in the organization', 'INVITATION_ALREADY_PENDING');
+  }
+}
+
 export class InvitationExpiredError extends DomainError {
   constructor() {
     super('This invitation has expired. Please request a new one.', 'INVITATION_EXPIRED');

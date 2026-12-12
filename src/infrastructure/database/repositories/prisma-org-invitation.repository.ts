@@ -4,28 +4,62 @@ import type { PrismaClient } from '@prisma/client';
 import type { IOrgInvitationRepository } from '../../../domain/repositories/org-invitation.repository.js';
 import { OrgInvitation } from '../../../domain/entities/org-invitation.entity.js';
 import type { OrgRole } from '../../../domain/entities/role.entity.js';
-import { IndividualAccountRestrictedError, UserNotFoundError } from '../../../domain/errors/domain-errors.js';
+import {
+  IndividualAccountRestrictedError,
+  InvitationAlreadyPendingError,
+  UserNotFoundError,
+} from '../../../domain/errors/domain-errors.js';
 
 export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async create(invitation: OrgInvitation): Promise<OrgInvitation> {
+  async createPending(invitation: OrgInvitation): Promise<OrgInvitation> {
     const data = invitation.toJSON();
-    const record = await this.prisma.orgInvitation.create({
-      data: {
-        id: data.id,
-        email: data.email,
-        organizationId: data.organizationId,
-        role: data.role as any,
-        invitedBy: data.invitedBy,
-        tokenHash: data.tokenHash,
-        expiresAt: data.expiresAt,
-        applicationId: data.applicationId ?? null,
-        revokedAt: data.revokedAt ?? null,
-      },
-      include: { organization: { select: { name: true } } },
-    });
-    return this.toDomain(record);
+    try {
+      const record = await this.prisma.$transaction(async (tx) => {
+        // Expired-but-unaccepted invitations still occupy the partial unique index: revoke them.
+        await tx.$executeRaw`
+          UPDATE org_invitations SET revoked_at = now()
+          WHERE organization_id = ${data.organizationId}
+            AND lower(email) = lower(${data.email})
+            AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at <= now()`;
+        const live = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM org_invitations
+          WHERE organization_id = ${data.organizationId}
+            AND lower(email) = lower(${data.email})
+            AND accepted_at IS NULL AND revoked_at IS NULL`;
+        if (live.length > 0) throw new InvitationAlreadyPendingError();
+
+        return tx.orgInvitation.create({
+          data: {
+            id: data.id,
+            email: data.email,
+            organizationId: data.organizationId,
+            role: data.role as any,
+            invitedBy: data.invitedBy,
+            tokenHash: data.tokenHash,
+            expiresAt: data.expiresAt,
+            applicationId: data.applicationId ?? null,
+            revokedAt: data.revokedAt ?? null,
+          },
+          include: { organization: { select: { name: true } } },
+        });
+      });
+      return this.toDomain(record);
+    } catch (err) {
+      // A concurrent insert won the race on the partial unique index.
+      if (this.isPendingIndexViolation(err)) throw new InvitationAlreadyPendingError();
+      throw err;
+    }
+  }
+
+  /** P2002 on org_invitations_one_pending_per_email only (token_hash is also unique). */
+  private isPendingIndexViolation(err: unknown): boolean {
+    const e = err as { code?: string; meta?: { target?: unknown } } | null;
+    if (e?.code !== 'P2002') return false;
+    const target = e.meta?.target;
+    const text = Array.isArray(target) ? target.join(',') : String(target ?? '');
+    return text.includes('org_invitations_one_pending_per_email');
   }
 
   async findByTokenHash(tokenHash: string): Promise<OrgInvitation | null> {
@@ -41,6 +75,7 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
       where: {
         email: email.toLowerCase(),
         acceptedAt: null,
+        revokedAt: null,
         expiresAt: { gt: new Date() },
       },
       include: { organization: { select: { name: true } } },
@@ -55,6 +90,7 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
       where: {
         email: email.toLowerCase().trim(),
         acceptedAt: null,
+        revokedAt: null,
         expiresAt: { gt: new Date() },
         organization: { isActive: true },
       },
@@ -89,6 +125,7 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
           where: {
             id: input.invitationId,
             acceptedAt: null,
+            revokedAt: null,
             expiresAt: { gt: new Date() },
           },
           data: { acceptedAt: new Date() },

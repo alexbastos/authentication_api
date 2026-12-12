@@ -104,6 +104,7 @@ export class OrganizationController {
       requesterId: request.user!.sub,
       email: request.body.email,
       role: request.body.role as OrgRole | undefined,
+      applicationId: request.body.applicationId,
     });
 
     return reply.status(201).send(result);

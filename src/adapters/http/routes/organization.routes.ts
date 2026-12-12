@@ -139,7 +139,7 @@ export function registerOrganizationRoutes(
     schema: {
       tags: ['Organizations'],
       summary: 'Invite member',
-      description: 'Sends an invitation to join the organization. Requires OWNER or ADMIN role. Returns the invitation with a plain token for email delivery. Returns 409 INDIVIDUAL_ACCOUNT_RESTRICTED when the organization is an individual (personal) account.',
+      description: 'Sends an invitation to join the organization. Requires OWNER or ADMIN role. Returns the invitation with a plain token for email delivery. Returns 409 INDIVIDUAL_ACCOUNT_RESTRICTED when the organization is an individual (personal) account, 409 INVITATION_ALREADY_PENDING when a non-expired pending invitation already exists for the e-mail (an expired one is revoked and replaced), and 400 AUTH_APP_URL_UNCONFIGURED when applicationId is unknown.',
       params: OrgIdParamsSchema,
       body: InviteMemberBodySchema,
       response: {

@@ -334,12 +334,19 @@ export function createContainer(env: Env): Container {
   const linkSocialAccountUC = new LinkSocialAccountUseCase(userRepository, socialRegistry);
   const unlinkSocialAccountUC = new UnlinkSocialAccountUseCase(userRepository);
 
+  const applicationRegistry = new EnvApplicationRegistry({
+    applications: env.AUTH_APPLICATIONS ?? {},
+    legacyAppUrls: env.AUTH_APP_URLS,
+    defaultAppUrl: env.APP_URL,
+    defaultFromAddress: env.EMAIL_FROM_ADDRESS,
+    defaultProductName: env.APP_PRODUCT_NAME,
+  });
   // Organization use cases
   const createOrganizationUC = new CreateOrganizationUseCase(orgRepository);
   const listUserOrganizationsUC = new ListUserOrganizationsUseCase(orgRepository);
   const getOrganizationUC = new GetOrganizationUseCase(orgRepository);
   const updateOrganizationUC = new UpdateOrganizationUseCase(orgRepository);
-  const inviteMemberUC = new InviteMemberUseCase(orgRepository, orgInvitationRepository);
+  const inviteMemberUC = new InviteMemberUseCase(orgRepository, orgInvitationRepository, applicationRegistry);
   const acceptInvitationUC = new AcceptInvitationUseCase(orgRepository, orgInvitationRepository, userRepository);
   const removeMemberUC = new RemoveMemberUseCase(orgRepository);
   const changeMemberRoleUC = new ChangeMemberRoleUseCase(orgRepository);
@@ -441,13 +448,7 @@ export function createContainer(env: Env): Container {
   );
 
   // ─── Controllers ────────────────────────────────────────────────────
-  const applicationRegistry = new EnvApplicationRegistry({
-    applications: env.AUTH_APPLICATIONS ?? {},
-    legacyAppUrls: env.AUTH_APP_URLS,
-    defaultAppUrl: env.APP_URL,
-    defaultFromAddress: env.EMAIL_FROM_ADDRESS,
-    defaultProductName: env.APP_PRODUCT_NAME,
-  });
+
   const enterProductUC = new EnterProductUseCase(
     orgRepository, organizationProductRepository, applicationRegistry, productRegistry,
   );

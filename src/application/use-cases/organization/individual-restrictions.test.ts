@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Organization, OrganizationMember, type OrganizationType } from '../../../domain/entities/organization.entity.js';
 import { OrgInvitation } from '../../../domain/entities/org-invitation.entity.js';
 import { OrgRole } from '../../../domain/entities/role.entity.js';
-import { IndividualAccountRestrictedError } from '../../../domain/errors/domain-errors.js';
+import { IndividualAccountRestrictedError, InvitationNotFoundError } from '../../../domain/errors/domain-errors.js';
 import { AcceptInvitationUseCase } from './accept-invitation.use-case.js';
 import { ChangeMemberRoleUseCase } from './change-member-role.use-case.js';
 import { InviteMemberUseCase } from './invite-member.use-case.js';
@@ -11,6 +11,7 @@ import { RemoveMemberUseCase } from './remove-member.use-case.js';
 
 const ORG_ID = 'org-1';
 const OWNER_ID = 'owner-1';
+const registry = { isKnown: vi.fn().mockReturnValue(true) };
 const TARGET_ID = 'target-1';
 
 function org(type: OrganizationType): Organization {
@@ -47,7 +48,7 @@ function orgRepository(type: OrganizationType) {
 
 function invitationRepository(invitation?: OrgInvitation) {
   return {
-    create: vi.fn(async (inv: OrgInvitation) => inv),
+    createPending: vi.fn(async (inv: OrgInvitation) => inv),
     findByTokenHash: vi.fn().mockResolvedValue(invitation ?? null),
     acceptAndAddMember: vi.fn().mockResolvedValue(true),
   };
@@ -57,21 +58,21 @@ describe('InviteMemberUseCase — individual accounts', () => {
   it('rejects inviting into an INDIVIDUAL organization without creating the invitation', async () => {
     const orgs = orgRepository('INDIVIDUAL');
     const invitations = invitationRepository();
-    const useCase = new InviteMemberUseCase(orgs as never, invitations as never);
+    const useCase = new InviteMemberUseCase(orgs as never, invitations as never, registry as never);
 
     await expect(
       useCase.execute({ orgId: ORG_ID, requesterId: OWNER_ID, email: 'x@example.com' }),
     ).rejects.toBeInstanceOf(IndividualAccountRestrictedError);
-    expect(invitations.create).not.toHaveBeenCalled();
+    expect(invitations.createPending).not.toHaveBeenCalled();
   });
 
   it('keeps inviting into an ORGANIZATION', async () => {
     const orgs = orgRepository('ORGANIZATION');
     const invitations = invitationRepository();
-    const useCase = new InviteMemberUseCase(orgs as never, invitations as never);
+    const useCase = new InviteMemberUseCase(orgs as never, invitations as never, registry as never);
 
     const result = await useCase.execute({ orgId: ORG_ID, requesterId: OWNER_ID, email: 'x@example.com' });
-    expect(invitations.create).toHaveBeenCalledOnce();
+    expect(invitations.createPending).toHaveBeenCalledOnce();
     expect(result.token).toMatch(/^[0-9a-f]{64}$/);
   });
 });
@@ -169,7 +170,7 @@ describe('Individual restriction does not leak the account type to outsiders', (
   it('a non-member trying to invite into an INDIVIDUAL organization gets the usual membership error', async () => {
     const orgs = orgRepository('INDIVIDUAL');
     orgs.findMember.mockResolvedValue(null as never);
-    const useCase = new InviteMemberUseCase(orgs as never, invitationRepository() as never);
+    const useCase = new InviteMemberUseCase(orgs as never, invitationRepository() as never, registry as never);
 
     await expect(
       useCase.execute({ orgId: ORG_ID, requesterId: 'stranger', email: 'x@example.com' }),
@@ -195,5 +196,20 @@ describe('Individual restriction does not leak the account type to outsiders', (
     await expect(useCase.execute({ token: 't', userId: 'other' })).rejects.toMatchObject({
       code: 'INVITATION_EMAIL_MISMATCH',
     });
+  });
+});
+
+describe('AcceptInvitationUseCase - revoked invitations', () => {
+  it('treats a revoked invitation as not found', async () => {
+    const token = 'plain-token';
+    const revoked = new OrgInvitation({
+      id: 'inv-r', email: 'target@example.com', organizationId: ORG_ID, role: OrgRole.MEMBER, invitedBy: OWNER_ID,
+      tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + 3_600_000),
+      acceptedAt: null, revokedAt: new Date(), createdAt: new Date(),
+    });
+    const invitations = invitationRepository(revoked);
+    const useCase = new AcceptInvitationUseCase(orgRepository('ORGANIZATION') as never, invitations as never, {} as never);
+    await expect(useCase.execute({ token, userId: TARGET_ID })).rejects.toBeInstanceOf(InvitationNotFoundError);
+    expect(invitations.acceptAndAddMember).not.toHaveBeenCalled();
   });
 });

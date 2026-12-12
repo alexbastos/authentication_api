@@ -33,6 +33,11 @@ export class AcceptInvitationUseCase {
       throw new InvitationNotFoundError();
     }
 
+    // Revoked looks exactly like an unknown token.
+    if (invitation.isRevoked) {
+      throw new InvitationNotFoundError();
+    }
+
     if (invitation.isAccepted) {
       throw new InvitationAlreadyAcceptedError();
     }
