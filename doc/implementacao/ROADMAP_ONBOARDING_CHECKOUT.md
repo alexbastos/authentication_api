@@ -108,7 +108,9 @@ Portão E2
 
 Rollback: feature flag do frontend desliga a tela; as rotas novas não afetam as existentes; a migração é só aditiva.
 
-Registro: _(PRs, saídas, datas)_
+Ordem de deploy: migrar (`npm run db:migrate:prod`) → deploy da API (com `TERMS_VERSION`/`PRIVACY_VERSION`) → backfill (`scripts/backfill-onboarding.sql`, idempotente, em transação) → queries de verificação (mesmo arquivo, seção `VERIFICATION`, somente `SELECT`; a primeira deve retornar 0). Documentação: seção "Onboarding" do README e OpenAPI (`/docs`), coberta por `onboarding-openapi.contract.test.ts`.
+
+Registro: _(PRs, saídas, datas)_ — Tarefa 11: script de backfill e teste de integração (`backfill-onboarding.int.test.ts`) prontos; portão ainda não marcado.
 
 ---
 

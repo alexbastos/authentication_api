@@ -256,6 +256,41 @@ Em `POST /auth/verify-email`, `applicationId` é opcional: quando enviado, deve 
 
 Observações: tokens de redefinição de senha intencionalmente não são vinculados a uma aplicação (o pedido mais recente vence, mesmo entre aplicações diferentes), e o intervalo mínimo de reenvio da verificação vale entre aplicações.
 
+### Onboarding
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `POST` | `/api/v1/onboarding` | Concluir o onboarding (cria a organização, grava aceites) | ✅ Bearer (e-mail verificado) |
+
+O onboarding é único por usuário e atômico: cria a organização, o vínculo `OWNER`, os aceites (termos, privacidade e marketing) e marca `onboarding_completed_at`. O `userId` vem sempre do token; os corpos têm chaves estritas (campo desconhecido, como `userId`, resulta em `400`). Resposta `201`: `{ organization: { id, name, type, plan }, onboarding: { status: "completed", completedAt } }`.
+
+Duas variantes, discriminadas por `accountType`:
+
+| Campo | `INDIVIDUAL` | `ORGANIZATION` |
+|:---|:---|:---|
+| `accountType` | `"INDIVIDUAL"` | `"ORGANIZATION"` |
+| Nome | `name` (obrigatório, 2-100) | `organizationName` (obrigatório, 2-100) |
+| Perfil | `occupation`: `orthopedic-surgeon`, `general-surgeon`, `general-practitioner`, `resident`, `student`, `educator`, `other`; `referralSource` (1-200) | `memberJobTitle`: `owner`, `clinical-director`, `veterinarian`, `manager`, `other`; `teamSize`: `solo`, `small`, `medium`, `large` |
+| Comuns | `acceptedTerms` (literal `true`), `marketingOptIn` (booleano obrigatório), `locale` (1-10, opcional) | idem |
+
+Strings vazias são rejeitadas. O plano inicial é sempre `STARTER`; slugs duplicados recebem sufixo automaticamente. As versões dos documentos aceitos vêm do servidor (`TERMS_VERSION` e `PRIVACY_VERSION`), nunca do cliente.
+
+Erros:
+
+| Status | Código | Quando |
+|:---|:---|:---|
+| `400` | `VALIDATION_ERROR` | Corpo inválido (nada é gravado) |
+| `401` | `MISSING_TOKEN`, `INVALID_TOKEN`, ... | Sem sessão válida |
+| `403` | `EMAIL_NOT_VERIFIED` | E-mail ainda não verificado |
+| `409` | `ONBOARDING_ALREADY_COMPLETED` | Onboarding já concluído (inclui chamadas paralelas: uma vence, as demais recebem 409) |
+| `409` | `INDIVIDUAL_ACCOUNT_RESTRICTED` | Operação de equipe numa conta individual (ver abaixo) |
+
+Situação em `GET /users/me`: o campo `onboarding` traz `{ status: "pending" | "completed", completedAt, pendingInvitations }`. `GET /organizations` passa a devolver `type` (`INDIVIDUAL` | `ORGANIZATION`) e `plan` (`STARTER` | `PRO` | `ENTERPRISE`) em cada item.
+
+Contas individuais não aceitam equipe: convidar membros, aceitar convite para ela, trocar papel e remover membro retornam `409 INDIVIDUAL_ACCOUNT_RESTRICTED`. Aceitar um convite para uma organização `ORGANIZATION` conclui o onboarding do usuário na mesma transação (e responde `409 ONBOARDING_ALREADY_COMPLETED` se o onboarding direto vencer a corrida).
+
+Ordem de deploy: (1) `npm run db:migrate:prod`; (2) deploy da API (com `TERMS_VERSION` e `PRIVACY_VERSION`); (3) backfill `psql "$DATABASE_URL" -f scripts/backfill-onboarding.sql` (marca como concluídos os usuários que já pertencem a uma organização ativa; idempotente, em transação); (4) queries de verificação, no fim do mesmo arquivo (somente `SELECT`; a primeira deve retornar `0`).
+
 ### Autenticação 2FA (MFA)
 
 | Método | Endpoint | Descrição | Auth |
