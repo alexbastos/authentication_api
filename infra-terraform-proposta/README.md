@@ -134,14 +134,14 @@ Sem estas mudanças, a `auth-api` não roda nesta infraestrutura. Elas entram co
 
 ## Portão E0 — como verificar na homologação
 
+Depois do `terraform apply` (com `terraform init` já feito em `stack/`), rode:
+
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' https://<api_domain>/health/authentication_api          # 200
-# Isolamento: a partir de uma task auth-api (ECS Exec habilitado em homolog)
-aws ecs execute-command --cluster plataforma-homolog --task <id> --container auth-api --interactive \
-  --command "sh -c 'nc -zv -w 3 <billing_db_endpoint> 5432'"                                        # deve falhar (timeout)
-# Rate limit da borda (300 req/5 min nas rotas /auth/)
-hey -n 400 -c 20 -m POST https://<api_domain>/authentication_api/api/v1/auth/login                    # parte das respostas = 403 do WAF
+scripts/e0-gate.sh --env homolog --api-domain <api_domain>
+# opções: --cluster <nome> --billing-db-endpoint <host> --skip-waf   (veja --help)
 ```
+O script confere: (1) `terraform plan -detailed-exitcode` sem diferenças, (2) `/health/authentication_api` = 200, (3) a task `auth-api` **não** alcança o banco da cobrança na porta 5432 (via ECS Exec; sem endpoint o teste é pulado), (4) rate limit do WAF (600 requisições inválidas ao login; espera ao menos um `403`). Cada checagem imprime `PASS`/`FAIL`/`SKIP` e o código de saída é ≠ 0 se houver `FAIL`. Requer `terraform`, `aws`, `curl` (`hey` opcional) e o `session-manager-plugin`.
+
 Também conferir no CloudWatch: alarmes criados, flow logs com o `REJECT` do teste de isolamento e métricas do WAF.
 
 ## Ordem de grandeza de custo (sa-east-1, homologação)
