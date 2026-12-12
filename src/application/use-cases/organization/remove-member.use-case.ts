@@ -7,6 +7,7 @@ import {
   NotOrganizationMemberError,
   InsufficientOrgRoleError,
   CannotRemoveOwnerError,
+  IndividualAccountRestrictedError,
 } from '../../../domain/errors/domain-errors.js';
 
 export interface RemoveMemberInput {
@@ -32,6 +33,8 @@ export class RemoveMemberUseCase {
     if (requester.role !== OrgRole.OWNER && requester.role !== OrgRole.ADMIN) {
       throw new InsufficientOrgRoleError('ADMIN');
     }
+    // Checked after authorization so outsiders cannot probe the account type.
+    if (org.isIndividual) throw new IndividualAccountRestrictedError();
 
     // Verify target exists
     const target = await this.orgRepository.findMember(input.orgId, input.targetUserId);

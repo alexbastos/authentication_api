@@ -11,6 +11,7 @@ import {
   NotOrganizationMemberError,
   InsufficientOrgRoleError,
   CannotAssignOwnerError,
+  IndividualAccountRestrictedError,
 } from '../../../domain/errors/domain-errors.js';
 
 export interface InviteMemberInput {
@@ -41,6 +42,8 @@ export class InviteMemberUseCase {
     if (member.role !== OrgRole.OWNER && member.role !== OrgRole.ADMIN) {
       throw new InsufficientOrgRoleError('ADMIN');
     }
+    // Checked after authorization so outsiders cannot probe the account type.
+    if (org.isIndividual) throw new IndividualAccountRestrictedError();
 
     // Generate token
     const plainToken = randomBytes(32).toString('hex');
