@@ -89,9 +89,9 @@ resource "aws_db_instance" "this" {
   skip_final_snapshot       = !var.deletion_protection
   final_snapshot_identifier = var.deletion_protection ? "${var.name}-final" : null
 
-  performance_insights_enabled          = true
-  performance_insights_kms_key_id       = aws_kms_key.this.arn
-  performance_insights_retention_period = 7
+  performance_insights_enabled          = var.performance_insights_enabled
+  performance_insights_kms_key_id       = var.performance_insights_enabled ? aws_kms_key.this.arn : null
+  performance_insights_retention_period = var.performance_insights_enabled ? 7 : null
   enabled_cloudwatch_logs_exports       = ["postgresql"]
   iam_database_authentication_enabled   = true
   auto_minor_version_upgrade            = true

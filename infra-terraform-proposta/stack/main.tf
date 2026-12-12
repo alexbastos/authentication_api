@@ -18,15 +18,32 @@ locals {
   auth_migrator_tag  = "${var.auth_image_tag}-migrator"
   auth_migrator_name = "${local.auth_image_repo}:${local.auth_migrator_tag}"
 
+  redis_managed = var.redis_mode == "managed"
+
+  # Sem NAT as tasks ficam nas sub-redes públicas (precisam de IP público para ECR/Asaas).
+  task_subnet_ids   = module.network.task_subnet_ids
+  task_public_ip    = module.network.task_assign_public_ip
+  capacity_strategy = var.fargate_spot ? [{ capacity_provider = "FARGATE", weight = 0, base = 0 }, { capacity_provider = "FARGATE_SPOT", weight = 1, base = 0 }] : []
+
+  # Redis sidecar: sem TLS (loopback) e senha vinda do Secrets Manager. env.ts exige REDIS_TLS=true quando
+  # REQUIRE_DATASTORE_TLS=true; por isso o sidecar também desliga REQUIRE_DATASTORE_TLS (o RDS segue com rds.force_ssl).
+  redis_sidecar = [{
+    name                 = "redis"
+    image                = "redis:7-alpine"
+    command              = ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\" --save '' --appendonly no --bind 127.0.0.1"]
+    secrets              = { REDIS_PASSWORD = try(aws_secretsmanager_secret.redis_sidecar[0].arn, "") }
+    health_check_command = ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+  }]
+
   auth_environment = merge({
     NODE_ENV              = "production"
     PORT                  = "3000"
     TRUST_PROXY           = "true"
     TRUSTED_PROXY_CIDRS   = join(",", module.network.public_subnet_cidrs)
-    REDIS_HOST            = module.redis.primary_endpoint
+    REDIS_HOST            = local.redis_managed ? module.redis[0].primary_endpoint : "127.0.0.1"
     REDIS_PORT            = "6379"
-    REDIS_TLS             = "true"
-    REQUIRE_DATASTORE_TLS = "true"
+    REDIS_TLS             = local.redis_managed ? "true" : "false"
+    REQUIRE_DATASTORE_TLS = local.redis_managed ? "true" : "false"
     EMAIL_PROVIDER        = "ses"
     AWS_REGION            = var.region
     SES_CONFIGURATION_SET = module.ses.configuration_set_name
@@ -46,7 +63,7 @@ locals {
   auth_migration_secrets = { DATABASE_URL = aws_secretsmanager_secret.auth["database-url"].arn }
   auth_secrets = {
     DATABASE_URL         = aws_secretsmanager_secret.auth["database-url"].arn
-    REDIS_PASSWORD       = module.redis.auth_secret_arn
+    REDIS_PASSWORD       = local.redis_managed ? module.redis[0].auth_secret_arn : aws_secretsmanager_secret.redis_sidecar[0].arn
     JWT_PRIVATE_KEY      = aws_secretsmanager_secret.auth["jwt-private-key"].arn
     JWT_PUBLIC_KEY       = aws_secretsmanager_secret.auth["jwt-public-key"].arn
     DATA_ENCRYPTION_KEY  = aws_secretsmanager_secret.auth["data-encryption-key"].arn
@@ -67,6 +84,8 @@ module "network" {
   azs                        = var.azs
   nat_per_az                 = var.nat_per_az
   enable_interface_endpoints = var.enable_interface_endpoints
+  enable_nat_gateway         = var.enable_nat_gateway
+  enable_flow_logs           = var.enable_flow_logs
 }
 
 # ─── Imagens ─────────────────────────────────────────────────────────────
@@ -74,7 +93,8 @@ module "ecr" {
   source       = "../modules/ecr"
   repositories = ["${var.project}/auth-api", "${var.project}/billing-api"]
   # Cada versão publica 2 imagens (runtime + -migrator): dobra a retenção para manter a janela de rollback.
-  keep_images = 60
+  keep_images  = 60
+  force_delete = var.ecr_force_delete
 }
 
 # ─── Borda ───────────────────────────────────────────────────────────────
@@ -90,6 +110,7 @@ module "edge" {
   global_rate_limit_per_5min = var.global_rate_limit_per_5min
   webhook_allowed_cidrs      = var.payment_webhook_allowed_cidrs
   log_retention_days         = var.log_retention_days
+  enable_waf                 = var.enable_waf
 }
 
 resource "aws_route53_record" "api" {
@@ -117,7 +138,7 @@ resource "aws_ecs_cluster_capacity_providers" "this" {
   cluster_name       = aws_ecs_cluster.this.name
   capacity_providers = ["FARGATE", "FARGATE_SPOT"]
   default_capacity_provider_strategy {
-    capacity_provider = "FARGATE"
+    capacity_provider = var.fargate_spot ? "FARGATE_SPOT" : "FARGATE"
     weight            = 1
   }
 }
@@ -131,27 +152,48 @@ resource "aws_security_group" "auth_api" {
 
 # ─── Dados da identidade ─────────────────────────────────────────────────
 module "auth_db" {
-  source                     = "../modules/rds-postgres"
-  name                       = "${local.name}-auth"
-  vpc_id                     = module.network.vpc_id
-  subnet_ids                 = module.network.data_subnet_ids
-  database_name              = "authentication"
-  instance_class             = var.auth_db.instance_class
-  multi_az                   = var.auth_db.multi_az
-  enable_proxy               = var.auth_db.enable_proxy
-  backup_retention_days      = var.auth_db.backup_days
-  deletion_protection        = var.deletion_protection
-  allowed_security_group_ids = { auth-api = aws_security_group.auth_api.id }
+  source                       = "../modules/rds-postgres"
+  name                         = "${local.name}-auth"
+  vpc_id                       = module.network.vpc_id
+  subnet_ids                   = module.network.data_subnet_ids
+  database_name                = "authentication"
+  instance_class               = var.auth_db.instance_class
+  multi_az                     = var.auth_db.multi_az
+  enable_proxy                 = var.auth_db.enable_proxy
+  backup_retention_days        = var.auth_db.backup_days
+  deletion_protection          = var.deletion_protection
+  performance_insights_enabled = var.rds_performance_insights
+  allowed_security_group_ids   = { auth-api = aws_security_group.auth_api.id }
 }
 
 module "redis" {
   source                     = "../modules/redis"
+  count                      = local.redis_managed ? 1 : 0
   name                       = local.name
   vpc_id                     = module.network.vpc_id
   subnet_ids                 = module.network.data_subnet_ids
   node_type                  = var.redis.node_type
   replicas                   = var.redis.replicas
   allowed_security_group_ids = { auth-api = aws_security_group.auth_api.id }
+}
+
+# Redis sidecar (redis_mode = "sidecar"): senha gerada aqui e guardada no Secrets Manager (a task a lê na execution role).
+resource "random_password" "redis_sidecar" {
+  count   = local.redis_managed ? 0 : 1
+  length  = 48
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "redis_sidecar" {
+  count                   = local.redis_managed ? 0 : 1
+  name                    = "${local.name}/redis-sidecar-auth"
+  recovery_window_in_days = var.deletion_protection ? 30 : 0
+}
+
+resource "aws_secretsmanager_secret_version" "redis_sidecar" {
+  count         = local.redis_managed ? 0 : 1
+  secret_id     = aws_secretsmanager_secret.redis_sidecar[0].id
+  secret_string = random_password.redis_sidecar[0].result
 }
 
 module "ses" {
@@ -205,7 +247,8 @@ module "auth_api" {
   cluster_name           = aws_ecs_cluster.this.name
   cluster_arn            = aws_ecs_cluster.this.arn
   vpc_id                 = module.network.vpc_id
-  subnet_ids             = module.network.app_subnet_ids
+  subnet_ids             = local.task_subnet_ids
+  assign_public_ip       = local.task_public_ip
   security_group_id      = aws_security_group.auth_api.id
   image                  = "${local.auth_image_repo}:${var.auth_image_tag}"
   migration_image        = local.auth_migrator_name
@@ -225,6 +268,9 @@ module "auth_api" {
   alb_security_group_id  = module.edge.security_group_id
   enable_execute_command = var.enable_execute_command
   log_retention_days     = var.log_retention_days
+
+  capacity_provider_strategy = local.capacity_strategy
+  sidecar_containers         = local.redis_managed ? [] : local.redis_sidecar
 
   environment       = local.auth_environment
   secrets           = local.auth_secrets

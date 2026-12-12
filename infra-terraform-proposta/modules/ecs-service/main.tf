@@ -11,7 +11,7 @@ data "aws_region" "current" {}
 
 locals {
   has_alb     = var.attach_to_alb
-  all_secrets = merge(var.secrets, coalesce(var.migration_secrets, {}))
+  all_secrets = merge(var.secrets, coalesce(var.migration_secrets, {}), merge([for s in var.sidecar_containers : s.secrets]...))
   secret_arns = distinct([for v in values(local.all_secrets) : regex("^(arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+)", v)[0]])
 
   log_config = {
@@ -120,7 +120,7 @@ resource "aws_ecs_task_definition" "this" {
   }
 
   # Listas filtradas + "..." evitam o erro de tipos inconsistentes em condicionais de objeto.
-  container_definitions = jsonencode([merge(concat(
+  container_definitions = jsonencode(concat([merge(concat(
     [local.base_container],
     [for c in [var.command] : { command = c } if c != null],
     [for p in [var.container_port] : {
@@ -132,8 +132,28 @@ resource "aws_ecs_task_definition" "this" {
         retries     = 3
         startPeriod = 30
       }
-    } if local.has_alb]
-  )...)])
+    } if local.has_alb],
+    # Sidecars (ex.: Redis local no perfil econômico): o contêiner principal só inicia depois deles.
+    [for _ in [1] : {
+      dependsOn = [for s in var.sidecar_containers : {
+        containerName = s.name
+        condition     = s.health_check_command != null ? "HEALTHY" : "START"
+      }]
+    } if length(var.sidecar_containers) > 0]
+    )...)], [for s in var.sidecar_containers : merge(
+    {
+      name             = s.name
+      image            = s.image
+      essential        = s.essential
+      environment      = [for k, v in s.environment : { name = k, value = v }]
+      secrets          = [for k, v in s.secrets : { name = k, valueFrom = v }]
+      logConfiguration = local.log_config
+    },
+    s.command != null ? { command = s.command } : {},
+    s.health_check_command != null ? {
+      healthCheck = { command = s.health_check_command, interval = 10, timeout = 5, retries = 5, startPeriod = 5 }
+    } : {}
+  )]))
 }
 
 resource "aws_ecs_task_definition" "migrate" {
@@ -206,18 +226,28 @@ resource "aws_lb_listener_rule" "this" {
 
 # ─── Serviço ─────────────────────────────────────────────────────────────
 resource "aws_ecs_service" "this" {
-  name                   = var.name
-  cluster                = var.cluster_arn
-  task_definition        = aws_ecs_task_definition.this.arn
-  desired_count          = var.min_count
-  launch_type            = "FARGATE"
+  name            = var.name
+  cluster         = var.cluster_arn
+  task_definition = aws_ecs_task_definition.this.arn
+  desired_count   = var.min_count
+  # Estratégia de capacidade (ex.: Fargate Spot em homolog) substitui launch_type; as duas formas não coexistem.
+  launch_type            = length(var.capacity_provider_strategy) == 0 ? "FARGATE" : null
   enable_execute_command = var.enable_execute_command
   propagate_tags         = "SERVICE"
+
+  dynamic "capacity_provider_strategy" {
+    for_each = var.capacity_provider_strategy
+    content {
+      capacity_provider = capacity_provider_strategy.value.capacity_provider
+      weight            = capacity_provider_strategy.value.weight
+      base              = capacity_provider_strategy.value.base
+    }
+  }
 
   network_configuration {
     subnets          = var.subnet_ids
     security_groups  = [var.security_group_id]
-    assign_public_ip = false
+    assign_public_ip = var.assign_public_ip
   }
 
   deployment_circuit_breaker {

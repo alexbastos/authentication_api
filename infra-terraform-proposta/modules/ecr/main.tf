@@ -14,10 +14,17 @@ variable "keep_images" {
   default     = 60
 }
 
+variable "force_delete" {
+  description = "true apaga o repositório mesmo com imagens (só homolog: evita destroy travado e custo residual)."
+  type        = bool
+  default     = false
+}
+
 resource "aws_ecr_repository" "this" {
   for_each             = toset(var.repositories)
   name                 = each.value
   image_tag_mutability = "IMMUTABLE"
+  force_delete         = var.force_delete
 
   image_scanning_configuration {
     scan_on_push = true
@@ -43,4 +50,8 @@ resource "aws_ecr_lifecycle_policy" "this" {
 
 output "repository_urls" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
+}
+
+output "force_delete" {
+  value = var.force_delete
 }

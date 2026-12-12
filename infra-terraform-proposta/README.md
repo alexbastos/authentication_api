@@ -72,6 +72,8 @@ terraform validate
 terraform test -filter=tests/stack.tftest.hcl                                    # decisões de arquitetura
 terraform test -filter=tests/envs.tftest.hcl -var-file=../envs/homolog.tfvars    # arquivo do ambiente
 terraform test -filter=tests/envs.tftest.hcl -var-file=../envs/prod.tfvars
+terraform test -filter=tests/envs.tftest.hcl -var-file=../envs/homolog-lite.tfvars
+terraform test -filter=tests/lite.tftest.hcl -var-file=../envs/homolog-lite.tfvars   # perfil econômico (7 runs)
 ```
 
 O que os testes verificam:
@@ -81,7 +83,8 @@ O que os testes verificam:
 - `AUTH_APPLICATIONS` segue o contrato do registro de aplicações (Tarefa 1 do plano E1);
 - todo remetente tem domínio SES;
 - a auth-api recebe `DATA_ENCRYPTION_KEY`, `REQUIRE_DATASTORE_TLS=true` e usa a imagem `-migrator` na migração;
-- produção exige `deletion_protection`, Multi-AZ e ECS Exec desligado.
+- produção exige `deletion_protection`, Multi-AZ e ECS Exec desligado;
+- perfil `homolog-lite` (`tests/lite.tftest.hcl`): sem NAT/EIP/WAF/ElastiCache/flow logs/Performance Insights, tarefas com `assign_public_ip = true` em sub-redes públicas, RDS privado (`publicly_accessible = false`, SG só das tarefas), `skip_final_snapshot` e ECR `force_delete`, estratégia Fargate Spot, contrato do Redis sidecar. O `lite.tftest.hcl` lê os valores de `envs/homolog-lite.tfvars` (fonte única) e por isso exige o `-var-file`; com `homolog.tfvars` ele deve falhar.
 
 ## Provisionar um ambiente
 
@@ -149,6 +152,31 @@ Também conferir no CloudWatch: alarmes criados, flow logs com o `REJECT` do tes
 ## Ordem de grandeza de custo (us-east-2, homologação)
 
 NAT Gateway, ALB, interface endpoints (6 × 2 AZs) e RDS/Redis `t4g.micro` são os itens fixos principais. Para reduzir o custo de homologação: `enable_interface_endpoints = false` (o tráfego passa pelo NAT) e `auth_min_count = 1`. Confira os valores na AWS Pricing Calculator antes de aprovar o orçamento: preços mudam e não estão fixados aqui.
+
+## homolog vs homolog-lite
+
+`envs/homolog-lite.tfvars` é uma cópia de `homolog.tfvars` para spikes sob demanda (`apply` → testar → `destroy`; recurso pago parado por mais de 24 h é falha de processo). Todas as variáveis novas têm padrão que preserva o comportamento atual.
+
+| Item | homolog | homolog-lite |
+| --- | --- | --- |
+| NAT Gateway + EIP (`enable_nat_gateway`) | 1 NAT | nenhum; tarefas ECS em sub-redes públicas com `assign_public_ip = true` (RDS/Redis seguem nas sub-redes de dados) |
+| Interface endpoints | ligados | desligados |
+| WAF (`enable_waf`) | ligado | desligado |
+| Redis (`redis_mode`) | ElastiCache (TLS) | sidecar `redis:7-alpine` na task da auth; `REDIS_HOST=127.0.0.1`, `REDIS_TLS=false`, `REQUIRE_DATASTORE_TLS=false`, senha em Secrets Manager |
+| Capacidade (`fargate_spot`) | FARGATE | FARGATE_SPOT peso 1 (FARGATE base 0, peso 0) |
+| Tarefas por serviço | auth 1–2, billing-api 2–4, worker 1–4 | 1 de cada |
+| Flow logs / Performance Insights | ligados | desligados |
+| ECR (`ecr_force_delete`) | `false` | `true` (destroy apaga imagens) |
+| RDS backup / `deletion_protection` / snapshot final | 3 dias / `false` / sem snapshot | 1 dia / `false` / sem snapshot |
+| Retenção de logs | 14 dias | 3 dias |
+| Cobrança | desligada | ligada, com `billing_checkout_enabled = false` |
+
+Cuidados do perfil lite:
+- **Sem NAT, IP público é obrigatório**: sem ele o pull do ECR e as chamadas ao Asaas falham e a tarefa fica em `PENDING`. Os SGs das tarefas só aceitam o ALB, então o IP público não expõe as portas da aplicação.
+- **Redis sidecar**: o `env.ts` rejeita `REDIS_TLS=false` com `REQUIRE_DATASTORE_TLS=true`, por isso o sidecar também desliga essa flag (o RDS continua com `rds.force_ssl=1`; `sslmode=require` na `DATABASE_URL` segue recomendado). Rate limit/cooldowns somem se a tarefa reiniciar. Só para homolog.
+- **Fargate Spot** pode ser interrompido. Para forçar capacidade sob demanda: `fargate_spot = false` e `apply`, ou `aws ecs update-service --force-new-deployment --capacity-provider-strategy capacityProvider=FARGATE,weight=1,base=1`.
+- **Ordem do destroy**: com `force_delete` e sem snapshot final o `terraform destroy` não deixa custo residual, mas apaga os dados.
+- **Estimativa de custo** (ordem de grandeza, confirmar na AWS Pricing Calculator): o perfil elimina NAT (~US$ 33/mês + tráfego), WAF, ElastiCache, 6 interface endpoints x 2 AZs e usa Spot (~70% menos em Fargate). Restam principalmente ALB, 2 RDS `t4g.micro` e as tarefas Fargate, algo como US$ 2–3 por dia ligado (ALB ~US$ 0,54, 2 RDS ~US$ 0,8, IPv4 públicos e Fargate Spot). Derrubar ao fim do spike.
 
 ## Pendências e limites conhecidos
 

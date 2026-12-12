@@ -79,6 +79,7 @@ resource "aws_lb_listener" "https" {
 
 # ─── WAF ─────────────────────────────────────────────────────────────────
 resource "aws_wafv2_web_acl" "this" {
+  count = var.enable_waf ? 1 : 0
   name  = var.name
   scope = "REGIONAL"
 
@@ -226,7 +227,7 @@ resource "aws_wafv2_web_acl" "this" {
 }
 
 resource "aws_wafv2_ip_set" "webhook" {
-  count              = length(var.webhook_allowed_cidrs) > 0 ? 1 : 0
+  count              = var.enable_waf && length(var.webhook_allowed_cidrs) > 0 ? 1 : 0
   name               = "${var.name}-webhook-providers"
   scope              = "REGIONAL"
   ip_address_version = "IPV4"
@@ -234,19 +235,22 @@ resource "aws_wafv2_ip_set" "webhook" {
 }
 
 resource "aws_wafv2_web_acl_association" "this" {
+  count        = var.enable_waf ? 1 : 0
   resource_arn = aws_lb.this.arn
-  web_acl_arn  = aws_wafv2_web_acl.this.arn
+  web_acl_arn  = aws_wafv2_web_acl.this[0].arn
 }
 
 # Logs do WAF (nome precisa começar com aws-waf-logs-). Cabeçalhos sensíveis são removidos.
 resource "aws_cloudwatch_log_group" "waf" {
+  count             = var.enable_waf ? 1 : 0
   name              = "aws-waf-logs-${var.name}"
   retention_in_days = var.log_retention_days
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "this" {
-  resource_arn            = aws_wafv2_web_acl.this.arn
-  log_destination_configs = [aws_cloudwatch_log_group.waf.arn]
+  count                   = var.enable_waf ? 1 : 0
+  resource_arn            = aws_wafv2_web_acl.this[0].arn
+  log_destination_configs = [aws_cloudwatch_log_group.waf[0].arn]
   redacted_fields {
     single_header {
       name = "authorization"

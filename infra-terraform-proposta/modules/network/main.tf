@@ -1,6 +1,6 @@
 # VPC com três camadas de subnets:
 #   public  -> ALB e NAT
-#   app     -> tasks ECS (sem IP público)
+#   app     -> tasks ECS (sem IP público; com enable_nat_gateway=false as tasks usam as públicas, com IP público)
 #   data    -> RDS e ElastiCache (sem rota para a internet)
 
 terraform {
@@ -11,7 +11,10 @@ terraform {
 
 locals {
   az_count  = length(var.azs)
-  nat_count = var.nat_per_az ? local.az_count : 1
+  nat_count = !var.enable_nat_gateway ? 0 : (var.nat_per_az ? local.az_count : 1)
+
+  # Sem NAT (perfil econômico) as tasks precisam das sub-redes públicas (e de IP público) para alcançar ECR/Asaas.
+  task_subnet_tier = var.enable_nat_gateway ? "app" : "public"
 }
 
 resource "aws_vpc" "this" {
@@ -91,7 +94,7 @@ resource "aws_route_table" "app" {
 }
 
 resource "aws_route" "app_nat" {
-  count                  = local.az_count
+  count                  = var.enable_nat_gateway ? local.az_count : 0
   route_table_id         = aws_route_table.app[count.index].id
   destination_cidr_block = "0.0.0.0/0"
   nat_gateway_id         = aws_nat_gateway.this[var.nat_per_az ? count.index : 0].id
@@ -156,12 +159,14 @@ resource "aws_vpc_endpoint" "interface" {
 
 # Flow logs de rejeições: ajuda a provar o isolamento entre serviços (portão E0).
 resource "aws_cloudwatch_log_group" "flow" {
+  count             = var.enable_flow_logs ? 1 : 0
   name              = "/vpc/${var.name}/flow-logs"
   retention_in_days = var.flow_log_retention_days
 }
 
 resource "aws_iam_role" "flow" {
-  name = "${var.name}-vpc-flow-logs"
+  count = var.enable_flow_logs ? 1 : 0
+  name  = "${var.name}-vpc-flow-logs"
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "vpc-flow-logs.amazonaws.com" }, Action = "sts:AssumeRole" }]
@@ -169,20 +174,22 @@ resource "aws_iam_role" "flow" {
 }
 
 resource "aws_iam_role_policy" "flow" {
-  role = aws_iam_role.flow.id
+  count = var.enable_flow_logs ? 1 : 0
+  role  = aws_iam_role.flow[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
-      Resource = "${aws_cloudwatch_log_group.flow.arn}:*"
+      Resource = "${aws_cloudwatch_log_group.flow[0].arn}:*"
     }]
   })
 }
 
 resource "aws_flow_log" "this" {
+  count           = var.enable_flow_logs ? 1 : 0
   vpc_id          = aws_vpc.this.id
   traffic_type    = "REJECT"
-  log_destination = aws_cloudwatch_log_group.flow.arn
-  iam_role_arn    = aws_iam_role.flow.arn
+  log_destination = aws_cloudwatch_log_group.flow[0].arn
+  iam_role_arn    = aws_iam_role.flow[0].arn
 }

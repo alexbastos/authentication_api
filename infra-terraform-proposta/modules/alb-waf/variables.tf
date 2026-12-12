@@ -49,3 +49,9 @@ variable "log_retention_days" {
   type    = number
   default = 30
 }
+
+variable "enable_waf" {
+  description = "false = sem Web ACL, associação e log group do WAF (perfil econômico)."
+  type        = bool
+  default     = true
+}

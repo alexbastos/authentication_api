@@ -69,3 +69,8 @@ variable "enable_proxy" {
   type    = bool
   default = false
 }
+
+variable "performance_insights_enabled" {
+  type    = bool
+  default = true
+}

@@ -29,3 +29,24 @@ output "allowed_clients" {
   description = "Nomes dos serviços autorizados (conhecidos no plan; usado nos testes)."
   value       = toset(keys(var.allowed_security_group_ids))
 }
+
+output "publicly_accessible" {
+  value = aws_db_instance.this.publicly_accessible
+}
+
+output "skip_final_snapshot" {
+  value = aws_db_instance.this.skip_final_snapshot
+}
+
+output "deletion_protection" {
+  value = aws_db_instance.this.deletion_protection
+}
+
+output "performance_insights_enabled" {
+  value = aws_db_instance.this.performance_insights_enabled
+}
+
+output "ingress_cidrs" {
+  description = "CIDRs com acesso direto ao banco (sempre vazio: só SGs de serviço)."
+  value       = toset([])
+}

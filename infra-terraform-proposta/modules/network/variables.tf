@@ -26,6 +26,17 @@ variable "nat_per_az" {
   default     = false
 }
 
+variable "enable_nat_gateway" {
+  description = "false = sem NAT/EIP (perfil econômico): as tasks vão para as sub-redes públicas com IP público; rotas app sem saída; RDS/Redis seguem privados."
+  type        = bool
+  default     = true
+}
+
+variable "enable_flow_logs" {
+  type    = bool
+  default = true
+}
+
 variable "enable_interface_endpoints" {
   type    = bool
   default = true

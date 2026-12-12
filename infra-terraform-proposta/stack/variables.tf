@@ -43,6 +43,52 @@ variable "enable_interface_endpoints" {
   default = true
 }
 
+# ─── Perfil de custo (homolog-lite) ──────────────────────────────────────
+# Todos os padrões mantêm o comportamento de homolog/prod. Ver envs/homolog-lite.tfvars.
+variable "enable_nat_gateway" {
+  description = "false = sem NAT Gateway/EIP: tasks ECS em sub-redes públicas com IP público (RDS/Redis seguem privados)."
+  type        = bool
+  default     = true
+}
+
+variable "enable_waf" {
+  description = "false = sem WAFv2 (Web ACL, associação e logs)."
+  type        = bool
+  default     = true
+}
+
+variable "redis_mode" {
+  description = "managed = ElastiCache; sidecar = contêiner redis:7-alpine na task da auth-api (sem TLS, senha no Secrets Manager)."
+  type        = string
+  default     = "managed"
+  validation {
+    condition     = contains(["managed", "sidecar"], var.redis_mode)
+    error_message = "redis_mode deve ser managed ou sidecar."
+  }
+}
+
+variable "fargate_spot" {
+  description = "true = serviços ECS com FARGATE_SPOT (peso 1; FARGATE base 0 peso 0). Tarefas podem ser interrompidas."
+  type        = bool
+  default     = false
+}
+
+variable "enable_flow_logs" {
+  type    = bool
+  default = true
+}
+
+variable "rds_performance_insights" {
+  type    = bool
+  default = true
+}
+
+variable "ecr_force_delete" {
+  description = "true = destroy apaga repositórios ECR com imagens (somente homolog)."
+  type        = bool
+  default     = false
+}
+
 # ─── DNS / TLS ───────────────────────────────────────────────────────────
 variable "api_domain" {
   description = "Domínio público da API (ex.: api.homolog.exemplo.com.br)."
@@ -243,6 +289,21 @@ variable "billing_checkout_enabled" {
   description = "CHECKOUT_ENABLED: false pausa novas vendas (503 SALES_PAUSED); webhook, worker e conciliação continuam."
   type        = bool
   default     = true
+}
+
+variable "billing_api_min_count" {
+  type    = number
+  default = 2
+}
+
+variable "billing_api_max_count" {
+  type    = number
+  default = 4
+}
+
+variable "billing_worker_max_count" {
+  type    = number
+  default = 4
 }
 
 variable "payment_webhook_allowed_cidrs" {

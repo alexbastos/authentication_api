@@ -21,3 +21,11 @@ output "https_listener_arn" {
 output "security_group_id" {
   value = aws_security_group.alb.id
 }
+
+output "waf_enabled" {
+  value = length(aws_wafv2_web_acl.this) > 0
+}
+
+output "deletion_protection" {
+  value = aws_lb.this.enable_deletion_protection
+}

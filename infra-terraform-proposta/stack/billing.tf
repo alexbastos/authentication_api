@@ -31,6 +31,8 @@ module "billing_db" {
   enable_proxy          = var.billing_db.enable_proxy
   backup_retention_days = var.billing_db.backup_days
   deletion_protection   = var.deletion_protection
+
+  performance_insights_enabled = var.rds_performance_insights
   # Registros financeiros: retenção de backup maior em produção via billing_db.backup_days.
   allowed_security_group_ids = {
     billing-api    = aws_security_group.billing_api[0].id
@@ -108,7 +110,8 @@ module "billing_api" {
   cluster_name           = aws_ecs_cluster.this.name
   cluster_arn            = aws_ecs_cluster.this.arn
   vpc_id                 = module.network.vpc_id
-  subnet_ids             = module.network.app_subnet_ids
+  subnet_ids             = local.task_subnet_ids
+  assign_public_ip       = local.task_public_ip
   security_group_id      = aws_security_group.billing_api[0].id
   image                  = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}"
   command                = ["node", "dist/server.js"]
@@ -122,13 +125,16 @@ module "billing_api" {
   path_patterns          = ["/billing_api/*", "/health/billing_api"]
   host_headers           = [var.api_domain]
   alb_security_group_id  = module.edge.security_group_id
-  min_count              = 2
-  max_count              = 4
+  min_count              = var.billing_api_min_count
+  max_count              = var.billing_api_max_count
   enable_execute_command = var.enable_execute_command
   log_retention_days     = var.log_retention_days
-  environment            = local.billing_common_env
-  secrets                = local.billing_secrets
-  migration_secrets      = var.enable_billing ? { DATABASE_URL = local.billing_secrets["DATABASE_URL"] } : {}
+
+  capacity_provider_strategy = local.capacity_strategy
+
+  environment       = local.billing_common_env
+  secrets           = local.billing_secrets
+  migration_secrets = var.enable_billing ? { DATABASE_URL = local.billing_secrets["DATABASE_URL"] } : {}
 
   # A API só PUBLICA na fila (webhook persistido -> fila). Não consome nem publica eventos.
   attach_task_policy = true
@@ -149,20 +155,23 @@ module "billing_worker" {
   cluster_name            = aws_ecs_cluster.this.name
   cluster_arn             = aws_ecs_cluster.this.arn
   vpc_id                  = module.network.vpc_id
-  subnet_ids              = module.network.app_subnet_ids
+  subnet_ids              = local.task_subnet_ids
+  assign_public_ip        = local.task_public_ip
   security_group_id       = aws_security_group.billing_worker[0].id
   image                   = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}"
   command                 = ["node", "dist/worker.js"]
   cpu                     = 256
   memory                  = 512
   min_count               = 1
-  max_count               = 4
+  max_count               = var.billing_worker_max_count
   scale_on_queue_name     = module.billing_messaging[0].webhook_queue_name
   queue_messages_per_task = 100
   enable_execute_command  = var.enable_execute_command
   log_retention_days      = var.log_retention_days
   environment             = local.billing_common_env
-  secrets                 = local.billing_secrets
+
+  capacity_provider_strategy = local.capacity_strategy
+  secrets                    = local.billing_secrets
 
   attach_task_policy = true
 
@@ -209,9 +218,9 @@ resource "aws_scheduler_schedule" "reconcile" {
       task_definition_arn = module.billing_worker[0].task_definition_arn
       launch_type         = "FARGATE"
       network_configuration {
-        subnets          = module.network.app_subnet_ids
+        subnets          = local.task_subnet_ids
         security_groups  = [aws_security_group.billing_worker[0].id]
-        assign_public_ip = false
+        assign_public_ip = local.task_public_ip
       }
     }
     input = jsonencode({

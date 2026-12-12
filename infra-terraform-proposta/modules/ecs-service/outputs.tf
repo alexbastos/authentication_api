@@ -30,3 +30,19 @@ output "execution_role_arn" {
 output "container_port" {
   value = var.container_port
 }
+
+output "assign_public_ip" {
+  value = aws_ecs_service.this.network_configuration[0].assign_public_ip
+}
+
+output "subnet_ids" {
+  value = var.subnet_ids
+}
+
+output "capacity_provider_strategy" {
+  value = [for s in var.capacity_provider_strategy : { capacity_provider = s.capacity_provider, weight = s.weight, base = s.base }]
+}
+
+output "sidecar_names" {
+  value = [for s in var.sidecar_containers : s.name]
+}

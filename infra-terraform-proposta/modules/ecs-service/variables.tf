@@ -169,3 +169,33 @@ variable "log_retention_days" {
   type    = number
   default = 30
 }
+
+variable "assign_public_ip" {
+  description = "true quando as tasks rodam em sub-redes públicas (sem NAT): sem IP público o pull do ECR e as chamadas externas falham."
+  type        = bool
+  default     = false
+}
+
+variable "capacity_provider_strategy" {
+  description = "Estratégia de capacidade. Vazio = launch_type FARGATE. Ex.: Fargate Spot com base FARGATE 0."
+  type = list(object({
+    capacity_provider = string
+    weight            = number
+    base              = optional(number, 0)
+  }))
+  default = []
+}
+
+variable "sidecar_containers" {
+  description = "Contêineres extras na mesma task (ex.: Redis local). health_check_command != null faz o principal esperar HEALTHY."
+  type = list(object({
+    name                 = string
+    image                = string
+    essential            = optional(bool, true)
+    command              = optional(list(string))
+    environment          = optional(map(string), {})
+    secrets              = optional(map(string), {})
+    health_check_command = optional(list(string))
+  }))
+  default = []
+}
