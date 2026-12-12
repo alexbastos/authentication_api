@@ -61,7 +61,7 @@ export class RequestPasswordResetUseCase {
     });
 
     await this.verificationTokenRepository.create(resetToken);
-    await this.emailService.sendPasswordResetEmail(user.email, user.name, rawToken);
+    await this.emailService.sendPasswordResetEmail(user.email, user.name, rawToken, input.application);
 
     return { message: genericMessage };
   }

@@ -1,14 +1,13 @@
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
-import type { IEmailService } from '../../application/ports/email.port.js';
+import type { EmailBrand, IEmailService } from '../../application/ports/email.port.js';
+import { escapeHtml, renderAccountEmail } from './templates/account-email.template.js';
 
 export class AwsSesEmailService implements IEmailService {
   private readonly client: SESClient;
   private readonly sourceEmail: string;
-  private readonly appUrl: string;
 
-  constructor(sourceEmail: string, appUrl: string, region: string, endpointUrl?: string) {
+  constructor(sourceEmail: string, region: string, endpointUrl?: string) {
     this.sourceEmail = sourceEmail;
-    this.appUrl = appUrl;
     // Em produção via EC2 Instance Profile, as credenciais são resolvidas automaticamente
     // Em dev com LocalStack, o endpointUrl redireciona para o mock local
     this.client = new SESClient({
@@ -17,34 +16,30 @@ export class AwsSesEmailService implements IEmailService {
     });
   }
 
-  async sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
-    const link = `${this.appUrl.trim().replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
-    
+  async sendVerificationEmail(to: string, name: string, token: string, brand: EmailBrand): Promise<void> {
+    const link = `${brand.appUrl.trim().replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+    await this.deliver(to, brand.fromAddress, renderAccountEmail('verify', { name, link, brand }), 'e-mail de verificação');
+  }
+
+  async sendPasswordResetEmail(to: string, name: string, token: string, brand: EmailBrand): Promise<void> {
+    const link = `${brand.appUrl.trim().replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
+    await this.deliver(to, brand.fromAddress, renderAccountEmail('reset', { name, link, brand }), 'e-mail de redefinição de senha');
+  }
+
+  private async deliver(
+    to: string,
+    source: string,
+    content: { subject: string; html: string; text: string },
+    what: string,
+  ): Promise<void> {
     const command = new SendEmailCommand({
-      Source: this.sourceEmail,
-      Destination: {
-        ToAddresses: [to],
-      },
+      Source: source,
+      Destination: { ToAddresses: [to] },
       Message: {
-        Subject: {
-          Data: 'Confirme seu endereço de e-mail',
-          Charset: 'UTF-8',
-        },
+        Subject: { Data: content.subject, Charset: 'UTF-8' },
         Body: {
-          Html: {
-            Data: `
-              <h2>Olá, ${name}!</h2>
-              <p>Obrigado por se registrar. Para concluir seu cadastro, precisamos confirmar seu e-mail.</p>
-              <p>Por favor, clique no link abaixo para validar sua conta:</p>
-              <a href="${link}">${link}</a>
-              <p>Ou se preferir, use este token diretamente: <strong>${token}</strong></p>
-            `,
-            Charset: 'UTF-8',
-          },
-          Text: {
-            Data: `Olá, ${name}!\n\nConfirme seu e-mail acessando: ${link}\nOu usando o token: ${token}`,
-            Charset: 'UTF-8',
-          },
+          Html: { Data: content.html, Charset: 'UTF-8' },
+          Text: { Data: content.text, Charset: 'UTF-8' },
         },
       },
     });
@@ -52,55 +47,14 @@ export class AwsSesEmailService implements IEmailService {
     try {
       await this.client.send(command);
     } catch {
-      console.error('[AWS SES] Falha ao enviar e-mail de verificação');
+      console.error(`[AWS SES] Falha ao enviar ${what}`);
       throw new Error('Falha ao enviar e-mail. Verifique o provedor.');
     }
   }
 
-  async sendPasswordResetEmail(to: string, name: string, token: string): Promise<void> {
-    const link = `${this.appUrl.trim().replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
-
+  async sendMfaCode(to: string, name: string, code: string, brand?: EmailBrand): Promise<void> {
     const command = new SendEmailCommand({
-      Source: this.sourceEmail,
-      Destination: {
-        ToAddresses: [to],
-      },
-      Message: {
-        Subject: {
-          Data: 'Redefinição de Senha',
-          Charset: 'UTF-8',
-        },
-        Body: {
-          Html: {
-            Data: `
-              <h2>Olá, ${name}.</h2>
-              <p>Recebemos uma solicitação para redefinir a senha da sua conta.</p>
-              <p>Para criar uma nova senha, clique no link abaixo:</p>
-              <a href="${link}">${link}</a>
-              <p>Ou se preferir, use este token diretamente: <strong>${token}</strong></p>
-              <p><small>Este link expirará em 1 hora. Se você não solicitou isso, pode ignorar este e-mail.</small></p>
-            `,
-            Charset: 'UTF-8',
-          },
-          Text: {
-            Data: `Olá, ${name}.\n\nRedefina sua senha acessando: ${link}\nOu usando o token: ${token}`,
-            Charset: 'UTF-8',
-          },
-        },
-      },
-    });
-
-    try {
-      await this.client.send(command);
-    } catch {
-      console.error('[AWS SES] Falha ao enviar e-mail de redefinição de senha');
-      throw new Error('Falha ao enviar e-mail. Verifique o provedor.');
-    }
-  }
-
-  async sendMfaCode(to: string, name: string, code: string): Promise<void> {
-    const command = new SendEmailCommand({
-      Source: this.sourceEmail,
+      Source: brand?.fromAddress ?? this.sourceEmail,
       Destination: {
         ToAddresses: [to],
       },
@@ -112,9 +66,9 @@ export class AwsSesEmailService implements IEmailService {
         Body: {
           Html: {
             Data: `
-              <h2>Olá, ${name}.</h2>
+              <h2>Olá, ${escapeHtml(name)}.</h2>
               <p>Seu código de verificação em duas etapas é:</p>
-              <h1 style="letter-spacing: 8px; font-size: 36px; text-align: center; padding: 16px; background: #f4f4f4; border-radius: 8px;">${code}</h1>
+              <h1 style="letter-spacing: 8px; font-size: 36px; text-align: center; padding: 16px; background: #f4f4f4; border-radius: 8px;">${escapeHtml(code)}</h1>
               <p>Este código expira em <strong>10 minutos</strong>.</p>
               <p><small>Se você não solicitou este código, ignore este e-mail.</small></p>
             `,

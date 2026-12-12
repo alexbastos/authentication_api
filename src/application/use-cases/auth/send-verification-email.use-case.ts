@@ -51,6 +51,6 @@ export class SendVerificationEmailUseCase {
     });
 
     await this.verificationTokenRepository.create(verificationToken);
-    await this.emailService.sendVerificationEmail(user.email, user.name, rawToken);
+    await this.emailService.sendVerificationEmail(user.email, user.name, rawToken, input.application);
   }
 }
