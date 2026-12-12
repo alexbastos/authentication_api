@@ -426,3 +426,35 @@ export class IndividualAccountRestrictedError extends DomainError {
     super('This operation is not available for individual accounts', 'INDIVIDUAL_ACCOUNT_RESTRICTED');
   }
 }
+
+// ─── Product Entry Errors ───────────────────────────────────────────────
+
+export class UnknownApplicationError extends DomainError {
+  constructor() {
+    super('The requested application has no configured account email URL', 'AUTH_APP_URL_UNCONFIGURED');
+  }
+}
+
+export class UnknownProductError extends DomainError {
+  constructor() {
+    super('Unknown product', 'UNKNOWN_PRODUCT');
+  }
+}
+
+export class ProductNotAllowedForApplicationError extends DomainError {
+  constructor() {
+    super('This product is not available for the requested application', 'PRODUCT_NOT_ALLOWED_FOR_APPLICATION');
+  }
+}
+
+export class ProductNotEnabledError extends DomainError {
+  constructor() {
+    super('The organization has not entered this product', 'PRODUCT_NOT_ENABLED');
+  }
+}
+
+export class ProductTermsNotAcceptedError extends DomainError {
+  constructor() {
+    super('The terms of this product must be accepted', 'PRODUCT_TERMS_NOT_ACCEPTED');
+  }
+}

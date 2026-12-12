@@ -75,6 +75,9 @@ import { InviteMemberUseCase } from './application/use-cases/organization/invite
 import { AcceptInvitationUseCase } from './application/use-cases/organization/accept-invitation.use-case.js';
 import { RemoveMemberUseCase } from './application/use-cases/organization/remove-member.use-case.js';
 import { ChangeMemberRoleUseCase } from './application/use-cases/organization/change-member-role.use-case.js';
+import { EnterProductUseCase } from './application/use-cases/organization/enter-product.use-case.js';
+import { ListOrganizationProductsUseCase } from './application/use-cases/organization/list-organization-products.use-case.js';
+import { PrismaOrganizationProductRepository } from './infrastructure/database/repositories/prisma-organization-product.repository.js';
 import { ListOrganizationMembersUseCase } from './application/use-cases/organization/list-organization-members.use-case.js';
 // Use Cases — Onboarding
 import { GetOnboardingStatusUseCase } from './application/use-cases/onboarding/get-onboarding-status.use-case.js';
@@ -440,6 +443,13 @@ export function createContainer(env: Env): Container {
     defaultAudience: env.VETORTHOPLAN_AUDIENCE,
     defaultName: env.APP_PRODUCT_NAME,
   });
+  const organizationProductRepository = new PrismaOrganizationProductRepository(prisma);
+  const enterProductUC = new EnterProductUseCase(
+    orgRepository, organizationProductRepository, applicationRegistry, productRegistry,
+  );
+  const listOrganizationProductsUC = new ListOrganizationProductsUseCase(
+    orgRepository, organizationProductRepository,
+  );
   const authController = new AuthController(
     authenticateUserUC, authenticateSocialUC, validateTokenUC,
     refreshTokenUC, revokeTokenUC, registerUserUC, tokenManager,
@@ -462,6 +472,7 @@ export function createContainer(env: Env): Container {
     createOrganizationUC, listUserOrganizationsUC, getOrganizationUC,
     updateOrganizationUC, inviteMemberUC, acceptInvitationUC,
     removeMemberUC, changeMemberRoleUC, listOrganizationMembersUC,
+    enterProductUC, listOrganizationProductsUC,
   );
   const rbacController = new RbacController(
     listPermissionsUC, createCustomRoleUC, updateCustomRoleUC,

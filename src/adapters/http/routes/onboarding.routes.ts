@@ -1,24 +1,13 @@
 // ─── Onboarding Routes ────────────────────────────────────────────────────
 
 import type { FastifyInstance, FastifyRequest, FastifyReply, preHandlerHookHandler } from 'fastify';
-import buildAjvCompiler from '@fastify/ajv-compiler';
+import { strictBodyValidatorCompiler } from '../strict-validator.js';
 import type { OnboardingController } from '../controllers/onboarding.controller.js';
 import {
   OnboardingBodySchema,
   OnboardingResponseSchema,
   OnboardingErrorResponseSchema,
 } from '../schemas/onboarding.schema.js';
-
-/**
- * Dedicated strict validator for the onboarding body. The app-wide Ajv coerces
- * types, which would turn "true"/1/[true] into a valid `acceptedTerms` consent
- * (and "false"/0/null into a marketingOptIn value). Consent flags must be real
- * booleans, so this instance disables coercion, stripping and defaults. The
- * app-wide Ajv configuration is intentionally left untouched.
- */
-const strictBodyValidatorCompiler = buildAjvCompiler()({}, {
-  customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false },
-});
 
 export function registerOnboardingRoutes(
   app: FastifyInstance,

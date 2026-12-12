@@ -10,6 +10,10 @@ import type { AcceptInvitationUseCase } from '../../../application/use-cases/org
 import type { RemoveMemberUseCase } from '../../../application/use-cases/organization/remove-member.use-case.js';
 import type { ChangeMemberRoleUseCase } from '../../../application/use-cases/organization/change-member-role.use-case.js';
 import type { ListOrganizationMembersUseCase } from '../../../application/use-cases/organization/list-organization-members.use-case.js';
+import type { EnterProductUseCase } from '../../../application/use-cases/organization/enter-product.use-case.js';
+import type { ListOrganizationProductsUseCase } from '../../../application/use-cases/organization/list-organization-products.use-case.js';
+import { resolveClientContext } from '../client-context.js';
+import type { EnterProductBody } from '../schemas/organization-product.schema.js';
 import { OrgRole } from '../../../domain/entities/role.entity.js';
 import type {
   CreateOrganizationBody,
@@ -32,6 +36,8 @@ export class OrganizationController {
     private readonly removeMemberUC: RemoveMemberUseCase,
     private readonly changeMemberRoleUC: ChangeMemberRoleUseCase,
     private readonly listMembersUC: ListOrganizationMembersUseCase,
+    private readonly enterProductUC: EnterProductUseCase,
+    private readonly listProductsUC: ListOrganizationProductsUseCase,
   ) {}
 
   async create(request: FastifyRequest<{ Body: CreateOrganizationBody }>, reply: FastifyReply) {
@@ -71,6 +77,25 @@ export class OrganizationController {
   async listMembers(request: FastifyRequest<{ Params: OrgIdParams }>, reply: FastifyReply) {
     const members = await this.listMembersUC.execute(request.params.orgId, request.user!.sub);
     return reply.status(200).send(members);
+  }
+
+  async enterProduct(request: FastifyRequest<{ Params: OrgIdParams; Body: EnterProductBody }>, reply: FastifyReply) {
+    const client = resolveClientContext(request);
+    const { entry, created } = await this.enterProductUC.execute({
+      orgId: request.params.orgId,
+      requesterId: request.user!.sub,
+      applicationId: request.body.applicationId,
+      productId: request.body.productId,
+      acceptedTerms: request.body.acceptedTerms,
+      ipAddress: client.ipAddress ?? null,
+      userAgent: client.userAgent ?? null,
+    });
+    return reply.status(created ? 201 : 200).send(entry);
+  }
+
+  async listProducts(request: FastifyRequest<{ Params: OrgIdParams }>, reply: FastifyReply) {
+    const result = await this.listProductsUC.execute(request.params.orgId, request.user!.sub);
+    return reply.status(200).send(result);
   }
 
   async inviteMember(request: FastifyRequest<{ Params: OrgIdParams; Body: InviteMemberBody }>, reply: FastifyReply) {

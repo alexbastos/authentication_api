@@ -17,6 +17,12 @@ import {
   ChangeMemberRoleBodySchema,
 } from '../schemas/organization.schema.js';
 import { ErrorResponseSchema } from '../schemas/auth.schema.js';
+import { strictBodyValidatorCompiler } from '../strict-validator.js';
+import {
+  EnterProductBodySchema,
+  EnterProductResponseSchema,
+  ListProductsResponseSchema,
+} from '../schemas/organization-product.schema.js';
 import { Type } from '@sinclair/typebox';
 
 export function registerOrganizationRoutes(
@@ -214,5 +220,51 @@ export function registerOrganizationRoutes(
       security: [{ bearerAuth: [] }],
     },
     handler: (request: FastifyRequest, reply: FastifyReply) => controller.changeMemberRole(request as any, reply),
+  });
+
+  // ─── POST /authentication_api/api/v1/organizations/:orgId/products ──────────
+  app.route({
+    method: 'POST',
+    url: '/authentication_api/api/v1/organizations/:orgId/products',
+    preHandler: [authMiddleware],
+    validatorCompiler: strictBodyValidatorCompiler,
+    schema: {
+      tags: ['Organizations'],
+      summary: 'Enter product',
+      description: 'Registers the organization\'s entry into a product. Requires OWNER or ADMIN. The product must be enabled for the given application. When the product has terms, acceptedTerms must be true (the version is set by the server and recorded with IP and user agent). Idempotent: 201 when created, 200 with the same body when the entry already existed.',
+      params: OrgIdParamsSchema,
+      body: EnterProductBodySchema,
+      response: {
+        200: EnterProductResponseSchema,
+        201: EnterProductResponseSchema,
+        400: ErrorResponseSchema,
+        401: ErrorResponseSchema,
+        403: ErrorResponseSchema,
+        404: ErrorResponseSchema,
+      },
+      security: [{ bearerAuth: [] }],
+    },
+    handler: (request: FastifyRequest, reply: FastifyReply) => controller.enterProduct(request as any, reply),
+  });
+
+  // ─── GET /authentication_api/api/v1/organizations/:orgId/products ───────────
+  app.route({
+    method: 'GET',
+    url: '/authentication_api/api/v1/organizations/:orgId/products',
+    preHandler: [authMiddleware],
+    schema: {
+      tags: ['Organizations'],
+      summary: 'List organization products',
+      description: 'Lists the products the organization has entered. Any member may list.',
+      params: OrgIdParamsSchema,
+      response: {
+        200: ListProductsResponseSchema,
+        401: ErrorResponseSchema,
+        403: ErrorResponseSchema,
+        404: ErrorResponseSchema,
+      },
+      security: [{ bearerAuth: [] }],
+    },
+    handler: (request: FastifyRequest, reply: FastifyReply) => controller.listProducts(request as any, reply),
   });
 }
