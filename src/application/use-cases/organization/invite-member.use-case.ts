@@ -5,7 +5,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import type { IOrganizationRepository } from '../../../domain/repositories/organization.repository.js';
 import type { IApplicationRegistry } from '../../ports/application-registry.port.js';
 import type { IOrgInvitationRepository } from '../../../domain/repositories/org-invitation.repository.js';
-import { OrgInvitation } from '../../../domain/entities/org-invitation.entity.js';
+import { OrgInvitation, type OrgInvitationProps } from '../../../domain/entities/org-invitation.entity.js';
 import { OrgRole } from '../../../domain/entities/role.entity.js';
 import {
   OrganizationNotFoundError,
@@ -76,7 +76,8 @@ export class InviteMemberUseCase {
     const created = await this.invitationRepository.createPending(invitation);
 
     // The hash is a credential-equivalent: never leave the use case.
-    const { tokenHash: _tokenHash, ...safe } = created.toJSON();
+    const safe: Partial<OrgInvitationProps> = created.toJSON();
+    delete safe.tokenHash;
     return {
       ...safe,
       token: plainToken, // Return plain token for email delivery

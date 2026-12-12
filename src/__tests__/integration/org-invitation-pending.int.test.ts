@@ -3,7 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { OrgInvitation } from "../../domain/entities/org-invitation.entity";
 import { OrgRole } from "../../domain/entities/role.entity";
 import { InvitationAlreadyPendingError } from "../../domain/errors/domain-errors";
-import { PrismaOrgInvitationRepository } from "../../infrastructure/database/repositories/prisma-org-invitation.repository";
+import {
+	PrismaOrgInvitationRepository,
+	isPendingIndexViolation,
+} from "../../infrastructure/database/repositories/prisma-org-invitation.repository";
 import { resetDb, testPrisma } from "./helpers/db";
 
 const DAY = 86_400_000;
@@ -168,6 +171,63 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 			});
 			expect(await repo.countPendingByEmail("ana@example.com")).toBe(0);
 			expect(await repo.findPendingByEmail("ana@example.com")).toHaveLength(0);
+		});
+
+		const capture = async (
+			data: Parameters<PrismaClient["orgInvitation"]["create"]>[0]["data"],
+		) => {
+			try {
+				await p.orgInvitation.create({ data });
+			} catch (e) {
+				return e;
+			}
+			throw new Error("expected a unique violation");
+		};
+		const raw = (email: string, tokenHash: string) => ({
+			email,
+			organizationId: orgId,
+			role: "MEMBER" as const,
+			invitedBy: inviterId,
+			tokenHash,
+			expiresAt: new Date(Date.now() + DAY),
+		});
+
+		it("discriminator matches the real Prisma error for the pending index but not for token_hash", async () => {
+			await p.orgInvitation.create({ data: raw("ana@example.com", "h1") });
+			const pending = await capture(raw("ANA@example.com", "h2"));
+			expect((pending as { code?: string }).code).toBe("P2002");
+			expect(isPendingIndexViolation(pending)).toBe(true);
+			const token = await capture({ ...raw("bob@example.com", "h1") });
+			expect((token as { code?: string }).code).toBe("P2002");
+			expect(isPendingIndexViolation(token)).toBe(false);
+		});
+
+		it("maps a lost race (blind pre-check) to InvitationAlreadyPendingError", async () => {
+			await p.orgInvitation.create({ data: raw("ana@example.com", "h1") });
+			const blind = new Proxy(p, {
+				get(target, prop, receiver) {
+					if (prop !== "$transaction")
+						return Reflect.get(target, prop, receiver);
+					return (fn: (tx: unknown) => unknown, opts?: unknown) =>
+						target.$transaction(
+							(tx) =>
+								fn(
+									new Proxy(tx, {
+										get(t, k, r) {
+											if (k === "$queryRaw") return async () => [];
+											if (k === "$executeRaw") return async () => 0;
+											return Reflect.get(t, k, r);
+										},
+									}),
+								) as Promise<unknown>,
+							opts as never,
+						);
+				},
+			});
+			const racing = new PrismaOrgInvitationRepository(blind as PrismaClient);
+			await expect(
+				racing.createPending(build("ana@example.com")),
+			).rejects.toBeInstanceOf(InvitationAlreadyPendingError);
 		});
 	},
 );

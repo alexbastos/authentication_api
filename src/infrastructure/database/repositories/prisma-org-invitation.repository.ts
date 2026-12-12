@@ -10,6 +10,23 @@ import {
   UserNotFoundError,
 } from '../../../domain/errors/domain-errors.js';
 
+/**
+ * P2002 on the partial expression index org_invitations_one_pending_per_email only
+ * (token_hash is also unique and must not be mapped). Prisma reports the expression index
+ * target as ["organization_id","lower(email::text)"] rather than the index name.
+ */
+export function isPendingIndexViolation(err: unknown): boolean {
+  const e = err as { code?: string; message?: string; meta?: { target?: unknown; constraint?: unknown } } | null;
+  if (e?.code !== 'P2002') return false;
+  const raw = [e.meta?.target, e.meta?.constraint];
+  const text = raw.flat().filter((v) => v != null).join(',').toLowerCase();
+  if (text.includes('token_hash') || text.includes('tokenhash')) return false;
+  return (
+    text.includes('org_invitations_one_pending_per_email') ||
+    (text.includes('organization_id') && text.includes('email'))
+  );
+}
+
 export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -48,18 +65,9 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
       return this.toDomain(record);
     } catch (err) {
       // A concurrent insert won the race on the partial unique index.
-      if (this.isPendingIndexViolation(err)) throw new InvitationAlreadyPendingError();
+      if (isPendingIndexViolation(err)) throw new InvitationAlreadyPendingError();
       throw err;
     }
-  }
-
-  /** P2002 on org_invitations_one_pending_per_email only (token_hash is also unique). */
-  private isPendingIndexViolation(err: unknown): boolean {
-    const e = err as { code?: string; meta?: { target?: unknown } } | null;
-    if (e?.code !== 'P2002') return false;
-    const target = e.meta?.target;
-    const text = Array.isArray(target) ? target.join(',') : String(target ?? '');
-    return text.includes('org_invitations_one_pending_per_email');
   }
 
   async findByTokenHash(tokenHash: string): Promise<OrgInvitation | null> {
