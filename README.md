@@ -622,6 +622,12 @@ docker-compose down
 docker build -t authentication-api -f docker/Dockerfile .
 ```
 
+O build gera duas imagens por versão: `<repo>:<tag>` (target `runner`, apenas `node dist/server.js`, sem migração no start) e `<repo>:<tag>-migrator` (target `migrator`, executa `prisma migrate deploy` como task one-off no ECS). As imagens são ARM64 (Graviton) por padrão e as tags são imutáveis (`latest` é recusada):
+
+```bash
+scripts/build-images.sh --repo <account>.dkr.ecr.<region>.amazonaws.com/authentication-api --tag <tag> --push
+```
+
 ### Deploy no AWS ECS Fargate
 
 1. **Push para ECR:**
