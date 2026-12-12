@@ -125,6 +125,7 @@ import { RbacController } from './adapters/http/controllers/rbac.controller.js';
 import { WebhookController } from './adapters/http/controllers/webhook.controller.js';
 import { OAuthController } from './adapters/http/controllers/oauth.controller.js';
 import { MfaController } from './adapters/http/controllers/mfa.controller.js';
+import { OnboardingController } from './adapters/http/controllers/onboarding.controller.js';
 
 // Middleware
 import { createAuthMiddleware } from './adapters/http/middlewares/auth.middleware.js';
@@ -147,6 +148,7 @@ export interface Container {
   webhookController: WebhookController;
   oauthController: OAuthController;
   mfaController: MfaController;
+  onboardingController: OnboardingController;
   orgRepository: PrismaOrganizationRepository;
   completeOnboardingUseCase: CompleteOnboardingUseCase;
 
@@ -489,6 +491,7 @@ export function createContainer(env: Env): Container {
     webhookController,
     oauthController,
     mfaController,
+    onboardingController: new OnboardingController(completeOnboardingUC),
     orgRepository,
     completeOnboardingUseCase: completeOnboardingUC,
     authMiddleware,

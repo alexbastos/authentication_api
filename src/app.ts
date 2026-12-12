@@ -20,6 +20,7 @@ import { registerRbacRoutes } from './adapters/http/routes/rbac.routes.js';
 import { registerWebhookRoutes } from './adapters/http/routes/webhook.routes.js';
 import { registerOAuthRoutes } from './adapters/http/routes/oauth.routes.js';
 import { registerMfaRoutes } from './adapters/http/routes/mfa.routes.js';
+import { registerOnboardingRoutes } from './adapters/http/routes/onboarding.routes.js';
 import { DomainError } from './domain/errors/domain-errors.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -383,6 +384,7 @@ Authorization: Bearer <access_token>
     container.oauthAuthMiddleware ?? container.authMiddleware,
   );
   registerMfaRoutes(app, container.mfaController, container.authMiddleware);
+  registerOnboardingRoutes(app, container.onboardingController, container.authMiddleware);
 
   // ─── Global Error Handler ───────────────────────────────────────────
   app.setErrorHandler((error: Error & { validation?: unknown; code?: string; statusCode?: number }, request, reply) => {
