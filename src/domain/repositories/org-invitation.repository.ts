@@ -7,6 +7,8 @@ export interface IOrgInvitationRepository {
   create(invitation: OrgInvitation): Promise<OrgInvitation>;
   findByTokenHash(tokenHash: string): Promise<OrgInvitation | null>;
   findPendingByEmail(email: string): Promise<OrgInvitation[]>;
+  /** Counts unaccepted, unexpired invitations of active organizations for the e-mail. */
+  countPendingByEmail(email: string): Promise<number>;
   findByOrganizationId(organizationId: string): Promise<OrgInvitation[]>;
   acceptAndAddMember(input: {
     invitationId: string;

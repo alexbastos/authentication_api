@@ -46,6 +46,18 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
     return records.map((r) => this.toDomain(r));
   }
 
+  async countPendingByEmail(email: string): Promise<number> {
+    // Invitations are stored trimmed + lowercased (see InviteMemberUseCase).
+    return this.prisma.orgInvitation.count({
+      where: {
+        email: email.toLowerCase().trim(),
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+        organization: { isActive: true },
+      },
+    });
+  }
+
   async findByOrganizationId(organizationId: string): Promise<OrgInvitation[]> {
     const records = await this.prisma.orgInvitation.findMany({
       where: { organizationId },

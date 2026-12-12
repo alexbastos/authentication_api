@@ -88,6 +88,8 @@ export const OrganizationWithRoleResponseSchema = Type.Object({
   description: Type.Union([Type.String(), Type.Null()]),
   logoUrl: Type.Union([Type.String(), Type.Null()]),
   isActive: Type.Boolean(),
+  type: Type.String({ enum: ['INDIVIDUAL', 'ORGANIZATION'] }),
+  plan: Type.String({ enum: ['STARTER', 'PRO', 'ENTERPRISE'] }),
   memberRole: Type.String({ description: 'Your role in the organization' }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),

@@ -77,6 +77,7 @@ import { RemoveMemberUseCase } from './application/use-cases/organization/remove
 import { ChangeMemberRoleUseCase } from './application/use-cases/organization/change-member-role.use-case.js';
 import { ListOrganizationMembersUseCase } from './application/use-cases/organization/list-organization-members.use-case.js';
 // Use Cases — Onboarding
+import { GetOnboardingStatusUseCase } from './application/use-cases/onboarding/get-onboarding-status.use-case.js';
 import { CompleteOnboardingUseCase } from './application/use-cases/onboarding/complete-onboarding.use-case.js';
 // Use Cases — RBAC
 import { ListPermissionsUseCase } from './application/use-cases/rbac/list-permissions.use-case.js';
@@ -333,6 +334,8 @@ export function createContainer(env: Env): Container {
     privacy: env.PRIVACY_VERSION ?? 'dev',
   });
 
+  const getOnboardingStatusUC = new GetOnboardingStatusUseCase(userRepository, orgInvitationRepository);
+
   // RBAC use cases
   const listPermissionsUC = new ListPermissionsUseCase(permissionRepository);
   const createCustomRoleUC = new CreateCustomRoleUseCase(
@@ -439,6 +442,7 @@ export function createContainer(env: Env): Container {
   const userController = new UserController(
     getUserUC, updateUserUC, deleteUserUC, listUsersUC,
     uploadAvatarUC, deleteAvatarUC, env.AVATAR_MAX_SIZE_MB,
+    getOnboardingStatusUC,
   );
   const clientAppController = new ClientAppController(registerClientAppUC, listClientAppsUC);
   const sessionController = new SessionController(

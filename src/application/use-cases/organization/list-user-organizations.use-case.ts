@@ -14,6 +14,8 @@ export class ListUserOrganizationsUseCase {
       description: org.description,
       logoUrl: org.logoUrl,
       isActive: org.isActive,
+      type: org.type,
+      plan: org.plan,
       memberRole: org.memberRole,
       createdAt: org.createdAt,
       updatedAt: org.updatedAt,

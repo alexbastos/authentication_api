@@ -7,6 +7,7 @@ import type { DeleteUserUseCase } from '../../../application/use-cases/user/dele
 import type { ListUsersUseCase } from '../../../application/use-cases/user/list-users.use-case.js';
 import type { UploadAvatarUseCase } from '../../../application/use-cases/user/upload-avatar.use-case.js';
 import type { DeleteAvatarUseCase } from '../../../application/use-cases/user/delete-avatar.use-case.js';
+import type { GetOnboardingStatusUseCase } from '../../../application/use-cases/onboarding/get-onboarding-status.use-case.js';
 import type { UpdateUserBody, UserIdParams, ListUsersQuery } from '../schemas/user.schema.js';
 import type { UploadAvatarBody } from '../schemas/avatar.schema.js';
 import { Role, UserStatus } from '../../../domain/entities/role.entity.js';
@@ -20,6 +21,7 @@ export class UserController {
     private readonly uploadAvatarUC: UploadAvatarUseCase,
     private readonly deleteAvatarUC: DeleteAvatarUseCase,
     private readonly avatarMaxSizeMB: number,
+    private readonly getOnboardingStatusUC: GetOnboardingStatusUseCase,
   ) {}
 
   async getMe(request: FastifyRequest, reply: FastifyReply) {
@@ -28,7 +30,8 @@ export class UserController {
       requesterId: request.user!.sub,
       requesterRole: request.user!.role,
     });
-    return reply.status(200).send(result);
+    const onboarding = await this.getOnboardingStatusUC.execute(request.user!.sub);
+    return reply.status(200).send({ ...result, onboarding });
   }
 
   async getById(request: FastifyRequest<{ Params: UserIdParams }>, reply: FastifyReply) {

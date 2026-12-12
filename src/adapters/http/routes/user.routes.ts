@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply, preHandlerHookHandl
 import type { UserController } from '../controllers/user.controller.js';
 import {
   UserResponseSchema,
+  CurrentUserResponseSchema,
   UpdateUserBodySchema,
   UserIdParamsSchema,
   ListUsersQuerySchema,
@@ -34,7 +35,7 @@ export function registerUserRoutes(
       summary: 'Get current user profile',
       description: 'Returns the profile of the authenticated user. For an internally stored avatar, every successful request returns a fresh pre-signed URL valid for 7 days; request this endpoint again to renew it.',
       response: {
-        200: UserResponseSchema,
+        200: CurrentUserResponseSchema,
         401: ErrorResponseSchema,
       },
       security: [{ bearerAuth: [] }],
