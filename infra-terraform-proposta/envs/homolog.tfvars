@@ -38,10 +38,12 @@ auth_image_tag = "SUBSTITUIR-git-sha"
 auth_min_count = 1
 auth_max_count = 2
 
+# Versões dos documentos aceitos no onboarding (TERMS_VERSION / PRIVACY_VERSION).
+terms_version   = "2026-12"
+privacy_version = "2026-12"
+
 auth_extra_environment = {
-  JWT_ISSUER      = "https://api.homolog.exemplo.com.br"
-  TERMS_VERSION   = "2026-12"
-  PRIVACY_VERSION = "2026-12"
+  JWT_ISSUER = "https://api.homolog.exemplo.com.br"
 }
 
 auth_db = {

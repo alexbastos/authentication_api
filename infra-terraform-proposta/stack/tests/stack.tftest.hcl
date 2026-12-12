@@ -36,6 +36,8 @@ variables {
   certificate_arn      = "arn:aws:acm:sa-east-1:123456789012:certificate/test"
   default_app_url      = "https://legacy.example"
   default_from_address = "no-reply@vet.example"
+  terms_version        = "2026-12"
+  privacy_version      = "2026-11"
   ses_domains          = { "vet.example" = null, "two.example" = null }
   applications = {
     vetorthoplan = {
@@ -138,6 +140,11 @@ run "auth_api_runtime_contract" {
   assert {
     condition     = contains(keys(aws_secretsmanager_secret.auth), "data-encryption-key")
     error_message = "Segredo data-encryption-key deve existir."
+  }
+
+  assert {
+    condition     = local.auth_environment["TERMS_VERSION"] == "2026-12" && local.auth_environment["PRIVACY_VERSION"] == "2026-11"
+    error_message = "TERMS_VERSION e PRIVACY_VERSION devem chegar à auth-api (a app não sobe em produção sem elas)."
   }
 }
 

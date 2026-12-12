@@ -101,8 +101,26 @@ variable "auth_max_count" {
   default = 6
 }
 
+variable "terms_version" {
+  description = "Versão dos Termos de Uso aceitos no onboarding (TERMS_VERSION; obrigatória em produção, gravada em user_consents.version)."
+  type        = string
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]{1,20}$", var.terms_version))
+    error_message = "terms_version deve ter 1-20 caracteres [A-Za-z0-9._-]."
+  }
+}
+
+variable "privacy_version" {
+  description = "Versão da Política de Privacidade aceita no onboarding (PRIVACY_VERSION; obrigatória em produção, gravada em user_consents.version)."
+  type        = string
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]{1,20}$", var.privacy_version))
+    error_message = "privacy_version deve ter 1-20 caracteres [A-Za-z0-9._-]."
+  }
+}
+
 variable "auth_extra_environment" {
-  description = "Variáveis não sensíveis adicionais (JWT_ISSUER, TERMS_VERSION, ...)."
+  description = "Variáveis não sensíveis adicionais (JWT_ISSUER, ...)."
   type        = map(string)
   default     = {}
 }

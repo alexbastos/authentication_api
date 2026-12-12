@@ -35,6 +35,8 @@ locals {
     AUTH_APPLICATIONS     = local.auth_applications_json
     CORS_ORIGIN           = join(",", local.cors_origins)
     S3_AVATAR_BUCKET      = aws_s3_bucket.avatars.bucket
+    TERMS_VERSION         = var.terms_version
+    PRIVACY_VERSION       = var.privacy_version
   }, var.auth_extra_environment)
 
   # Menor privilégio: a task de migração só recebe a DATABASE_URL.
