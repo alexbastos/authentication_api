@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { isIP } from 'node:net';
+import { normalizePem } from '../security/jwt-key-source.js';
 
 const booleanFromString = z.preprocess((value) => {
   if (typeof value === 'string') {
@@ -14,6 +15,11 @@ const booleanFromString = z.preprocess((value) => {
 const optionalEncryptionKey = z.preprocess(
   (value) => value === '' ? undefined : value,
   z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
+);
+
+const optionalPem = z.preprocess(
+  (value) => value === '' ? undefined : value,
+  z.string().optional(),
 );
 
 const trustedProxyCidrs = z.string().default('').superRefine((value, context) => {
@@ -67,6 +73,8 @@ const envSchema = z.object({
   REDIS_TLS: booleanFromString.default(false),
 
   // JWT
+  JWT_PRIVATE_KEY: optionalPem,
+  JWT_PUBLIC_KEY: optionalPem,
   JWT_PRIVATE_KEY_PATH: z.string().default('./keys/private.pem'),
   JWT_PUBLIC_KEY_PATH: z.string().default('./keys/public.pem'),
   JWT_ACCESS_TOKEN_EXPIRY: z.string().regex(/^\d+[smhd]$/).default('15m'),
@@ -120,6 +128,27 @@ const envSchema = z.object({
   S3_AVATAR_BUCKET: z.string().default('authentication-api-avatars'),
   AVATAR_MAX_SIZE_MB: z.coerce.number().int().min(1).max(20).default(5),
 }).superRefine((env, context) => {
+  if (Boolean(env.JWT_PRIVATE_KEY) !== Boolean(env.JWT_PUBLIC_KEY)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['JWT_PRIVATE_KEY'],
+      message: 'JWT_PRIVATE_KEY and JWT_PUBLIC_KEY must be set together',
+    });
+  }
+  if (env.JWT_PRIVATE_KEY && !normalizePem(env.JWT_PRIVATE_KEY).startsWith('-----BEGIN PRIVATE KEY-----')) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['JWT_PRIVATE_KEY'],
+      message: 'JWT_PRIVATE_KEY must be a PKCS#8 PEM',
+    });
+  }
+  if (env.JWT_PUBLIC_KEY && !normalizePem(env.JWT_PUBLIC_KEY).startsWith('-----BEGIN PUBLIC KEY-----')) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['JWT_PUBLIC_KEY'],
+      message: 'JWT_PUBLIC_KEY must be an SPKI PEM',
+    });
+  }
   if (env.TRUST_PROXY && env.TRUSTED_PROXY_CIDRS.split(',').every((value) => !value.trim())) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
@@ -160,12 +189,31 @@ const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+export type ParseEnvResult =
+  | { success: true; data: Env }
+  | { success: false; issues: { path: string; message: string }[] };
+
+export function parseEnv(source: NodeJS.ProcessEnv): ParseEnvResult {
+  const result = envSchema.safeParse(source);
+  if (result.success) return { success: true, data: result.data };
+  // Only paths and messages: received values (secrets, PEMs) are never included.
+  return {
+    success: false,
+    issues: result.error.issues.map((issue) => ({
+      path: issue.path.join('.'),
+      message: issue.message,
+    })),
+  };
+}
+
 export function loadEnv(): Env {
-  const result = envSchema.safeParse(process.env);
+  const result = parseEnv(process.env);
 
   if (!result.success) {
     console.error('❌ Invalid environment variables:');
-    console.error(result.error.format());
+    for (const issue of result.issues) {
+      console.error(`  ${issue.path || '(root)'}: ${issue.message}`);
+    }
     process.exit(1);
   }
 

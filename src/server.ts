@@ -8,6 +8,17 @@ import { buildApp } from './app.js';
 async function main() {
   const env = loadEnv();
   const container = createContainer(env);
+
+  // Fail fast if the JWT key pair is missing, malformed or mismatched.
+  try {
+    await container.tokenManager.verifyKeys();
+  } catch (err) {
+    // Only the generic message is logged: never key material or paths.
+    console.error(`[FATAL] ${err instanceof Error ? err.message : 'JWT key verification failed'}`);
+    await container.shutdown();
+    process.exit(1);
+  }
+
   const app = await buildApp(env, container);
 
   // ─── Graceful Shutdown ──────────────────────────────────────────────

@@ -24,6 +24,7 @@ import { HttpWebhookDispatcher } from './infrastructure/webhook/webhook-dispatch
 import { SecureWebhookUrlValidator } from './infrastructure/webhook/webhook-url-validator.js';
 import { RedisCacheProvider } from './infrastructure/cache/redis-cache.provider.js';
 import { BcryptHasher } from './infrastructure/security/bcrypt-hasher.js';
+import { jwtKeySourceFromEnv } from './infrastructure/security/jwt-key-source.js';
 import { JoseTokenManager } from './infrastructure/security/jose-token-manager.js';
 import { TotpService } from './infrastructure/security/totp.service.js';
 import { SecureTokenService } from './infrastructure/security/secure-token.service.js';
@@ -177,8 +178,7 @@ export function createContainer(env: Env): Container {
   const hasher = new BcryptHasher(env.BCRYPT_SALT_ROUNDS);
 
   const tokenManager = new JoseTokenManager(
-    env.JWT_PRIVATE_KEY_PATH,
-    env.JWT_PUBLIC_KEY_PATH,
+    jwtKeySourceFromEnv(env),
     env.JWT_ISSUER,
     env.JWT_ACCESS_TOKEN_EXPIRY,
     env.JWT_AUDIENCE,

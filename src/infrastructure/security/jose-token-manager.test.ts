@@ -5,6 +5,7 @@ import * as jose from "jose";
 import { afterEach, describe, expect, it } from "vitest";
 import { Role } from "../../domain/entities/role.entity.js";
 import { JoseTokenManager } from "./jose-token-manager.js";
+import type { JwtKeySource } from "./jwt-key-source.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -33,14 +34,77 @@ async function createManager() {
 
 	return {
 		manager: new JoseTokenManager(
-			privateKeyPath,
-			publicKeyPath,
+			{
+				privateKey: { path: privateKeyPath },
+				publicKey: { path: publicKeyPath },
+			},
 			"test-issuer",
 			"15m",
 		),
 		privateKey,
 	};
 }
+
+describe("JoseTokenManager key sources", () => {
+	it("issues and verifies tokens with keys given as PEM strings", async () => {
+		const { privateKey, publicKey } = await jose.generateKeyPair("RS256", {
+			extractable: true,
+		});
+		const keys: JwtKeySource = {
+			privateKey: { pem: await jose.exportPKCS8(privateKey) },
+			publicKey: { pem: await jose.exportSPKI(publicKey) },
+		};
+		const manager = new JoseTokenManager(keys, "test-issuer", "15m");
+		const token = await manager.generateAccessToken({
+			sub: "user-1",
+			email: "user@example.com",
+			role: Role.USER,
+		});
+
+		await expect(manager.verifyAccessToken(token)).resolves.toMatchObject({
+			sub: "user-1",
+		});
+	});
+
+	it("issues and verifies tokens with keys given as file paths", async () => {
+		const { manager } = await createManager();
+		const token = await manager.generateAccessToken({
+			sub: "user-2",
+			email: "user@example.com",
+			role: Role.USER,
+		});
+
+		await expect(manager.verifyAccessToken(token)).resolves.toMatchObject({
+			sub: "user-2",
+		});
+	});
+
+	it("verifyKeys accepts a matching key pair", async () => {
+		const { manager } = await createManager();
+
+		await expect(manager.verifyKeys()).resolves.toBeUndefined();
+	});
+
+	it("verifyKeys rejects a private key that does not match the public key", async () => {
+		const first = await jose.generateKeyPair("RS256", { extractable: true });
+		const second = await jose.generateKeyPair("RS256", { extractable: true });
+		const manager = new JoseTokenManager(
+			{
+				privateKey: { pem: await jose.exportPKCS8(first.privateKey) },
+				publicKey: { pem: await jose.exportSPKI(second.publicKey) },
+			},
+			"test-issuer",
+		);
+
+		const failure = await manager.verifyKeys().then(
+			() => null,
+			(error: Error) => error,
+		);
+
+		expect(failure?.message).toBe("JWT key pair is invalid or does not match");
+		expect(failure?.message).not.toContain("BEGIN");
+	});
+});
 
 describe("JoseTokenManager MFA tokens", () => {
 	it("creates a minimal MFA-only token that cannot be verified as an access token", async () => {

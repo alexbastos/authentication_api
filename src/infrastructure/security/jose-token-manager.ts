@@ -1,9 +1,9 @@
 // ─── JOSE Token Manager (RS256) ───────────────────────────────────────────
 
 import * as jose from 'jose';
-import { readFile } from 'fs/promises';
 import { randomBytes } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { readPem, type JwtKeySource } from './jwt-key-source.js';
 import type {
   ITokenManager,
   TokenPayload,
@@ -25,8 +25,7 @@ export class JoseTokenManager implements ITokenManager {
   private jwk: jose.JWK | null = null;
 
   constructor(
-    private readonly privateKeyPath: string,
-    private readonly publicKeyPath: string,
+    private readonly keys: JwtKeySource,
     private readonly issuer: string,
     private readonly accessTokenExpiry: string = '15m',
     private readonly defaultAudience: string = 'authentication-api',
@@ -36,8 +35,8 @@ export class JoseTokenManager implements ITokenManager {
     if (this.privateKey && this.publicKey) return;
 
     const [privateKeyPem, publicKeyPem] = await Promise.all([
-      readFile(this.privateKeyPath, 'utf-8'),
-      readFile(this.publicKeyPath, 'utf-8'),
+      readPem(this.keys.privateKey),
+      readPem(this.keys.publicKey),
     ]);
 
     this.privateKey = await jose.importPKCS8(privateKeyPem, 'RS256');
@@ -48,6 +47,27 @@ export class JoseTokenManager implements ITokenManager {
     this.jwk.kid = 'auth-key-1';
     this.jwk.alg = 'RS256';
     this.jwk.use = 'sig';
+  }
+
+  /**
+   * Startup check: loads the keys, signs a probe JWT with the private key and
+   * verifies it with the public key. Never exposes key material in the error.
+   */
+  async verifyKeys(): Promise<void> {
+    try {
+      await this.loadKeys();
+      const probe = await new jose.SignJWT({ probe: true })
+        .setProtectedHeader({ alg: 'RS256', kid: 'auth-key-1' })
+        .setIssuedAt()
+        .setExpirationTime('1m')
+        .sign(this.privateKey!);
+      await jose.jwtVerify(probe, this.publicKey!, { algorithms: ['RS256'] });
+    } catch {
+      this.privateKey = null;
+      this.publicKey = null;
+      this.jwk = null;
+      throw new Error('JWT key pair is invalid or does not match');
+    }
   }
 
   async generateAccessToken(payload: {
