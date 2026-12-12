@@ -328,6 +328,15 @@ const envSchema = z.object({
         message: 'AUTH_PRODUCTS must contain DEFAULT_PRODUCT_ID',
       });
     }
+    // Legacy (no productId) tokens use the default product audience; it must stay the one the VetOrthoPlan API accepts.
+    const defaultAudience = products[env.DEFAULT_PRODUCT_ID]?.audience;
+    if (productIds.length > 0 && typeof defaultAudience === 'string' && defaultAudience !== env.VETORTHOPLAN_AUDIENCE) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['AUTH_PRODUCTS'],
+        message: 'AUTH_PRODUCTS[DEFAULT_PRODUCT_ID].audience must equal VETORTHOPLAN_AUDIENCE',
+      });
+    }
     const known = new Set(productIds.length > 0 ? productIds : [env.DEFAULT_PRODUCT_ID]);
     for (const [applicationId, application] of Object.entries(env.AUTH_APPLICATIONS ?? {})) {
       for (const productId of application?.products ?? []) {

@@ -156,6 +156,32 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)(
 			expect(row.audience).toBe("aud-a");
 		});
 
+		it("INDIVIDUAL organization: owner enters a product and gets a product token", async () => {
+			const solo = await p.organization.create({
+				data: { name: "Solo", slug: "solo", type: "INDIVIDUAL" },
+			});
+			await p.organizationMember.create({
+				data: { organizationId: solo.id, userId, role: "OWNER" },
+			});
+			await entries.enter({
+				organizationId: solo.id,
+				productId: "b",
+				createdBy: userId,
+				consent: null,
+			});
+			const out = await issue().execute(
+				input({ organizationId: solo.id, productId: "b" }),
+			);
+			const claims = await tokenManager.verifyAccessToken(out.accessToken, {
+				allowAnyAudience: true,
+			});
+			expect(claims).toMatchObject({
+				aud: "aud-b",
+				productId: "b",
+				organizationId: solo.id,
+			});
+		});
+
 		it("does not reveal products to non-members", async () => {
 			await expect(
 				issue().execute(input({ userId: outsiderId, productId: "b" })),

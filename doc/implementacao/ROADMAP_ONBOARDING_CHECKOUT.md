@@ -134,13 +134,14 @@ Portão E3
 - [ ] Convite rastreado pelo software de origem
 - [ ] Backfill em cópia de homologação com verificação = 0: organizações ativas sem entrada no produto e convites pendentes duplicados (duas primeiras queries da seção `VERIFICATION`)
 - [ ] Ensaio em homologação: `PRODUCT_ENTRY_ENFORCEMENT=observe` (logs `product_entry_would_block` acompanhados e sem ocorrências inesperadas) → `enforce`
+- [ ] Antes de `enforce`: `product_entry_would_block` em zero por período sustentado e frontend chamando `POST /organizations/:orgId/products` (ou enviando `productId`) para organizações criadas após o backfill (onboarding e `POST /organizations` não criam entrada)
 - [ ] `terraform fmt`, `validate` e `test` da pilha rodados onde o binário exista
 
 Rollback: `PRODUCT_ENTRY_ENFORCEMENT=observe` volta a aceitar a chamada legada sem entrada; a migração é só aditiva (colunas nulas, tabela nova, índice parcial), sem necessidade de reverter dados.
 
-Ordem de deploy: migrar (`npm run db:migrate:prod`) → deploy da API com `AUTH_PRODUCTS` e `PRODUCT_ENTRY_ENFORCEMENT=observe` → backfill (`psql "$DATABASE_URL" -v product_id=vetorthoplan -f scripts/backfill-product-entries.sql`, idempotente, em transação) → queries de verificação (mesmo arquivo, seção `VERIFICATION`, somente `SELECT`; as duas primeiras devem retornar 0) → acompanhar logs `product_entry_would_block` → `PRODUCT_ENTRY_ENFORCEMENT=enforce`. Documentação: seção "Entrada no produto" do README e OpenAPI (`/docs`).
+Ordem de deploy: migrar (`npm run db:migrate:prod`) → deploy da API com `AUTH_PRODUCTS` e `PRODUCT_ENTRY_ENFORCEMENT=observe` → backfill (`psql "$DATABASE_URL" -v product_id=vetorthoplan -f scripts/backfill-product-entries.sql`, idempotente, em transação) → queries de verificação (mesmo arquivo, seção `VERIFICATION`, somente `SELECT`; as duas primeiras devem retornar 0) → acompanhar logs `product_entry_would_block` (zero sustentado) e garantir que o frontend registre a entrada de organizações novas → `PRODUCT_ENTRY_ENFORCEMENT=enforce`. Com `AUTH_PRODUCTS` definido, a audiência do produto padrão deve ser igual a `VETORTHOPLAN_AUDIENCE`. Documentação: seção "Entrada no produto" do README e OpenAPI (`/docs`).
 
-Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de homologação. Evidência automatizada: `backfill-product-entries.int.test.ts` (backfill, idempotência, verificação = 0), `product-entry-openapi.contract.test.ts` (contrato OpenAPI), `organization-product.contract.test.ts`, `organization-token.contract.test.ts`, `organization-product.int.test.ts`, `product-token.int.test.ts`, `org-invitation-pending.int.test.ts`.
+Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de homologação. Evidência automatizada: `backfill-product-entries.int.test.ts` (backfill, idempotência, verificação = 0), `product-entry-openapi.contract.test.ts` (contrato OpenAPI), `organization-product.contract.test.ts`, `organization-token.contract.test.ts` (inclui 403 `PRODUCT_NOT_ENABLED` para produto sem entrada), `organization-product.int.test.ts`, `product-token.int.test.ts`, `org-invitation-pending.int.test.ts`.
 
 ---
 

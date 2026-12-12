@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import * as jose from "jose";
 import { describe, expect, it } from "vitest";
 import { parseEnv } from "./env.js";
@@ -311,7 +312,7 @@ describe("parseEnv AUTH_PRODUCTS", () => {
 		...extra,
 	});
 	const valid = {
-		vetorthoplan: prod("vet-api"),
+		vetorthoplan: prod("vetorthoplan-api"),
 		segundo: prod("segundo-api", { termsVersion: "2026-12" }),
 	};
 
@@ -402,12 +403,12 @@ describe("parseEnv AUTH_PRODUCTS", () => {
 		const long = "x".repeat(21);
 		expect(
 			parseEnv(
-				withProducts({ vetorthoplan: prod("vet-api", { termsVersion: long }) }),
+				withProducts({ vetorthoplan: prod("vetorthoplan-api", { termsVersion: long }) }),
 			).success,
 		).toBe(false);
 		expect(
 			parseEnv(
-				withProducts({ vetorthoplan: prod("vet-api", { termsVersion: "x".repeat(20) }) }),
+				withProducts({ vetorthoplan: prod("vetorthoplan-api", { termsVersion: "x".repeat(20) }) }),
 			).success,
 		).toBe(true);
 	});
@@ -418,5 +419,71 @@ describe("parseEnv AUTH_PRODUCTS", () => {
 
 	it("rejects invalid PRODUCT_ENTRY_ENFORCEMENT", () => {
 		expect(parseEnv({ ...base, PRODUCT_ENTRY_ENFORCEMENT: "x" }).success).toBe(false);
+	});
+});
+
+describe("parseEnv default product audience", () => {
+	const products = (audience: string) =>
+		JSON.stringify({
+			vetorthoplan: { audience, name: "VetOrthoPlan" },
+			segundo: { audience: "segundo-api", name: "Segundo" },
+		});
+
+	it("rejects when AUTH_PRODUCTS default audience differs from VETORTHOPLAN_AUDIENCE", () => {
+		const result = parseEnv({
+			...base,
+			VETORTHOPLAN_AUDIENCE: "vetorthoplan-api",
+			AUTH_PRODUCTS: products("vet-api"),
+		});
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues).toContainEqual({
+				path: "AUTH_PRODUCTS",
+				message: expect.stringContaining("VETORTHOPLAN_AUDIENCE"),
+			});
+		}
+	});
+
+	it("accepts when AUTH_PRODUCTS default audience equals VETORTHOPLAN_AUDIENCE", () => {
+		const result = parseEnv({
+			...base,
+			VETORTHOPLAN_AUDIENCE: "vet-api",
+			AUTH_PRODUCTS: products("vet-api"),
+		});
+		expect(result.success).toBe(true);
+	});
+
+	it("does not apply the check when AUTH_PRODUCTS is empty", () => {
+		expect(parseEnv({ ...base, VETORTHOPLAN_AUDIENCE: "anything-api" }).success).toBe(true);
+	});
+
+	it("boots with the homolog tfvars values (auth_products + applications)", () => {
+		const tfvars = readFileSync(
+			new URL("../../../infra-terraform-proposta/envs/homolog.tfvars", import.meta.url),
+			"utf8",
+		);
+		const line = tfvars.match(/^auth_products\s*=\s*(".*")\s*$/m);
+		expect(line).not.toBeNull();
+		const authProducts = JSON.parse(line![1]) as string;
+		const result = parseEnv({
+			...base,
+			AUTH_PRODUCTS: authProducts,
+			DEFAULT_PRODUCT_ID: "vetorthoplan",
+			AUTH_APPLICATIONS: JSON.stringify({
+				vetorthoplan: {
+					appUrl: "https://homolog.vetorthoplan.exemplo.com.br",
+					productName: "VetOrthoPlan",
+					fromAddress: "no-reply@vetorthoplan.exemplo.com.br",
+					products: ["vetorthoplan"],
+				},
+				"segundo-app": {
+					appUrl: "https://homolog.segundoapp.exemplo.com.br",
+					productName: "Segundo App",
+					fromAddress: "no-reply@segundoapp.exemplo.com.br",
+					products: ["segundo-app"],
+				},
+			}),
+		});
+		expect(result).toEqual({ success: true, data: expect.anything() });
 	});
 });

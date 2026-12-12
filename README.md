@@ -219,7 +219,7 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `CORS_ORIGIN` | Origens permitidas (separadas por vírgula) | `http://localhost:3001` |
 | `TERMS_VERSION` | Versão dos Termos de Uso gravada no consentimento do onboarding (1-20 caracteres `[A-Za-z0-9._-]`); obrigatória em produção | `dev` fora de produção |
 | `PRIVACY_VERSION` | Versão da Política de Privacidade (e do opt-in de marketing) gravada no onboarding; mesmas regras de `TERMS_VERSION` | `dev` fora de produção |
-| `AUTH_PRODUCTS` | Registro de produtos em JSON: `{"<id>":{"audience":"...","name":"...","termsVersion":"..."}}` (`termsVersion` opcional). Ids seguem `^[a-z0-9][a-z0-9._-]{0,79}$`. A audiência de um produto não pode ser igual a `JWT_AUDIENCE` nem a `mfa-challenge`, e dois produtos não podem compartilhar audiência (a API não sobe). Todo produto citado em `AUTH_APPLICATIONS[*].products` precisa existir aqui | produto único `DEFAULT_PRODUCT_ID` com `VETORTHOPLAN_AUDIENCE` e `APP_PRODUCT_NAME` |
+| `AUTH_PRODUCTS` | Registro de produtos em JSON: `{"<id>":{"audience":"...","name":"...","termsVersion":"..."}}` (`termsVersion` opcional). Ids seguem `^[a-z0-9][a-z0-9._-]{0,79}$`. A audiência de um produto não pode ser igual a `JWT_AUDIENCE` nem a `mfa-challenge`, e dois produtos não podem compartilhar audiência (a API não sobe). Todo produto citado em `AUTH_APPLICATIONS[*].products` precisa existir aqui. Quando definido, `AUTH_PRODUCTS[DEFAULT_PRODUCT_ID].audience` deve ser igual a `VETORTHOPLAN_AUDIENCE` (a API não sobe caso contrário) | produto único `DEFAULT_PRODUCT_ID` com `VETORTHOPLAN_AUDIENCE` e `APP_PRODUCT_NAME` |
 | `DEFAULT_PRODUCT_ID` | Produto usado quando a troca de token não informa `productId` | `vetorthoplan` |
 | `PRODUCT_ENTRY_ENFORCEMENT` | `observe` ou `enforce`; só afeta a chamada legada (sem `productId`) | `observe` |
 
@@ -313,6 +313,7 @@ Erros:
 | `400` | `AUTH_APP_URL_UNCONFIGURED` | `applicationId` desconhecido |
 | `400` | `UNKNOWN_PRODUCT` | `productId` fora do registro |
 | `400` | `PRODUCT_TERMS_NOT_ACCEPTED` | Produto com termos e `acceptedTerms` ausente/falso |
+| `404` | `ORGANIZATION_NOT_FOUND` | Organização inexistente ou inativa |
 | `403` | `NOT_ORGANIZATION_MEMBER`, `INSUFFICIENT_ORG_ROLE` | Sem vínculo ou sem papel `OWNER`/`ADMIN` |
 | `403` | `PRODUCT_NOT_ALLOWED_FOR_APPLICATION` | Produto não habilitado para a aplicação |
 | `403` | `PRODUCT_NOT_ENABLED` | Troca de token para produto em que a organização não tem entrada `ACTIVE` |
@@ -321,7 +322,7 @@ Tokens por produto: com `productId`, a entrada `ACTIVE` é sempre exigida, o tok
 
 Convites: `applicationId` opcional identifica o software de origem (desconhecido → `400 AUTH_APP_URL_UNCONFIGURED`). Há no máximo um convite pendente por (organização, e-mail sem distinção de maiúsculas): outro convite retorna `409 INVITATION_ALREADY_PENDING`; um pendente expirado é revogado e substituído. A migração revogou convites pendentes duplicados já existentes, mantendo o mais recente.
 
-Ordem de deploy: (1) `npm run db:migrate:prod`; (2) deploy da API com `AUTH_PRODUCTS` e `PRODUCT_ENTRY_ENFORCEMENT=observe`; (3) backfill `psql "$DATABASE_URL" -v product_id=vetorthoplan -f scripts/backfill-product-entries.sql` (entrada `ACTIVE` para cada organização ativa sem entrada; idempotente, em transação); (4) queries de verificação, no fim do mesmo arquivo (somente `SELECT`; as duas primeiras devem retornar `0`); (5) acompanhar os logs `product_entry_would_block`; (6) trocar para `PRODUCT_ENTRY_ENFORCEMENT=enforce`. Rollback: voltar a `observe`; a migração é aditiva.
+Ordem de deploy: (1) `npm run db:migrate:prod`; (2) deploy da API com `AUTH_PRODUCTS` e `PRODUCT_ENTRY_ENFORCEMENT=observe`; (3) backfill `psql "$DATABASE_URL" -v product_id=vetorthoplan -f scripts/backfill-product-entries.sql` (entrada `ACTIVE` para cada organização ativa sem entrada; idempotente, em transação); (4) queries de verificação, no fim do mesmo arquivo (somente `SELECT`; as duas primeiras devem retornar `0`); (5) acompanhar os logs `product_entry_would_block`; (6) trocar para `PRODUCT_ENTRY_ENFORCEMENT=enforce`, somente depois de os logs `product_entry_would_block` ficarem em zero por um período sustentado e de o frontend chamar `POST /organizations/:orgId/products` (ou enviar `productId` na troca de token) para as organizações criadas depois do backfill: o onboarding e `POST /organizations` **não** criam entrada no produto, então, em `enforce`, essas organizações recebem `PRODUCT_NOT_ENABLED`. Rollback: voltar a `observe`; a migração é aditiva.
 
 ### Autenticação 2FA (MFA)
 

@@ -237,7 +237,7 @@ export const OrganizationTokenBodySchema = Type.Object({
 }, { additionalProperties: false });
 
 export const OrganizationTokenResponseSchema = Type.Object({
-  accessToken: Type.String({ description: 'RS256 token for the VetOrthoPlan API audience' }),
+  accessToken: Type.String({ description: 'RS256 token whose audience is the requested product (productId), or the default product when productId is omitted' }),
   refreshToken: Type.String({ description: 'Rotating refresh token bound to this organization' }),
   organizationId: Type.String(),
   expiresIn: Type.Integer({ minimum: 1 }),

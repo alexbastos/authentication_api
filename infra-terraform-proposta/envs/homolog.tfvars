@@ -42,8 +42,10 @@ auth_max_count = 2
 terms_version   = "2026-12"
 privacy_version = "2026-12"
 
-# Produtos (AUTH_PRODUCTS, JSON). Vazio = produto único "vetorthoplan".
-# auth_products = "{\"vetorthoplan\":{\"audience\":\"vetorthoplan-api\",\"name\":\"VetOrthoPlan\",\"termsVersion\":\"2026-12\"}}"
+# Produtos (AUTH_PRODUCTS, JSON). Todo produto citado em applications[*].products precisa existir aqui
+# (a API não sobe caso contrário). A audiência de "vetorthoplan" deve ser igual a VETORTHOPLAN_AUDIENCE
+# (padrão "vetorthoplan-api"); cada produto tem audiência própria e distinta.
+auth_products = "{\"vetorthoplan\":{\"audience\":\"vetorthoplan-api\",\"name\":\"VetOrthoPlan\",\"termsVersion\":\"2026-12\"},\"segundo-app\":{\"audience\":\"segundo-app-api\",\"name\":\"Segundo App\",\"termsVersion\":\"2026-12\"}}"
 default_product_id        = "vetorthoplan"
 product_entry_enforcement = "observe"
 

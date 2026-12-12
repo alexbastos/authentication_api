@@ -9,6 +9,7 @@ import {
 	vi,
 } from "vitest";
 import { buildApp } from "../../../app.js";
+import { ProductNotEnabledError } from "../../../domain/errors/domain-errors.js";
 import { AuthController } from "../controllers/auth.controller.js";
 
 const URL = "/authentication_api/api/v1/auth/organizations/org-1/token";
@@ -123,5 +124,14 @@ describe("POST /auth/organizations/:orgId/token body contract", () => {
 		const res = await post({ payload });
 		expect(res.statusCode).toBe(400);
 		expect(execute).not.toHaveBeenCalled();
+	});
+});
+
+describe("POST /auth/organizations/:orgId/token product not entered", () => {
+	it("answers 403 PRODUCT_NOT_ENABLED when the organization has not entered the product", async () => {
+		execute.mockRejectedValue(new ProductNotEnabledError());
+		const res = await post({ payload: { productId: "capta-gov" } });
+		expect(res.statusCode).toBe(403);
+		expect(res.json().code).toBe("PRODUCT_NOT_ENABLED");
 	});
 });

@@ -74,6 +74,16 @@ describe("EnterProductUseCase", () => {
 		await expect(uc.execute(input)).resolves.toBeDefined();
 	});
 
+	it("lets the OWNER of an INDIVIDUAL organization enter a product", async () => {
+		orgRepo.findById.mockResolvedValue({ isActive: true, isIndividual: true });
+		orgRepo.findMember.mockResolvedValue({ role: "OWNER" });
+		const result = await uc.execute(input);
+		expect(result.created).toBe(true);
+		expect(productRepo.enter).toHaveBeenCalledWith(
+			expect.objectContaining({ organizationId: "org-1", productId: "vetorthoplan", createdBy: "u1" }),
+		);
+	});
+
 	it("rejects unknown application", async () => {
 		apps.resolve.mockReturnValue(null);
 		await expect(uc.execute(input)).rejects.toBeInstanceOf(UnknownApplicationError);

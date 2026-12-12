@@ -210,7 +210,7 @@ run "product_registry_custom_values" {
   command = plan
 
   variables {
-    auth_products             = "{\"vetorthoplan\":{\"audience\":\"vet-api\",\"name\":\"Vet\"}}"
+    auth_products             = "{\"vetorthoplan\":{\"audience\":\"vetorthoplan-api\",\"name\":\"Vet\"}}"
     product_entry_enforcement = "enforce"
   }
 
