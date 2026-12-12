@@ -241,7 +241,18 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `POST` | `/api/v1/auth/validate` | Validar token (API Gateway) | ❌ |
 | `GET` | `/api/v1/auth/.well-known/jwks.json` | Chaves públicas (JWKS) | ❌ |
 
-Registro, reenvio de verificação e recuperação de senha aceitam `applicationId` opcional para escolher a origem frontend, por exemplo `vetorthoplan` ou `captagov`. Configure `AUTH_APP_URLS` como um objeto JSON com chaves de aplicação e origens permitidas. O cliente não fornece uma URL livre: uma chave ausente na allowlist recebe `400 AUTH_APP_URL_UNCONFIGURED`. Clientes existentes que omitem `applicationId` continuam usando `APP_URL`. Cada frontend deve enviar seu identificador nessas solicitações para receber links do próprio produto.
+Registro, reenvio de verificação, recuperação de senha e confirmação de e-mail aceitam `applicationId` opcional. Nos três primeiros, ele escolhe a URL de link, o remetente (`fromAddress`) e o nome do produto da aplicação; um id desconhecido recebe `400 AUTH_APP_URL_UNCONFIGURED`. Clientes existentes que omitem `applicationId` continuam usando `APP_URL`, `EMAIL_FROM_ADDRESS` e `APP_PRODUCT_NAME` (padrão `"Sua conta"`). Cada frontend deve enviar seu identificador para receber links do próprio produto.
+
+Configuração:
+
+- `AUTH_APPLICATIONS`: objeto JSON `{ "<id>": { "appUrl", "productName", "fromAddress", "products": [], "logoUrl"? } }`. `appUrl` deve ser https em produção, sem query string nem fragmento; `logoUrl`, quando informado, deve ser https em qualquer ambiente. Tem precedência sobre `AUTH_APP_URLS`.
+- `AUTH_APP_URLS`: formato legado, objeto JSON `{ "<id>": "<origem>" }`, usado quando o id não existe em `AUTH_APPLICATIONS`.
+- `APP_PRODUCT_NAME`: nome do produto nos e-mails quando nenhum `applicationId` é enviado (padrão `Sua conta`).
+- `PASSWORD_RESET_TOKEN_EXPIRY_HOURS`: validade do link de redefinição, também exibida no e-mail.
+
+Em `POST /auth/verify-email`, `applicationId` é opcional: quando enviado, deve corresponder à aplicação para a qual o token foi emitido (senão `400 APPLICATION_MISMATCH`); tokens legados, emitidos sem aplicação, aceitam qualquer valor. Um id não configurado recebe `400 AUTH_APP_URL_UNCONFIGURED` antes de qualquer consulta ao token.
+
+Observações: tokens de redefinição de senha intencionalmente não são vinculados a uma aplicação (o pedido mais recente vence, mesmo entre aplicações diferentes), e o intervalo mínimo de reenvio da verificação vale entre aplicações.
 
 ### Autenticação 2FA (MFA)
 

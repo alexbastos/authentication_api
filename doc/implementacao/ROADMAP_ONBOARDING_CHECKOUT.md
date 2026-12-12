@@ -76,7 +76,9 @@ Portão E1
 - [ ] Token emitido para A, confirmado com `applicationId=B` → 400; sem `applicationId` (frontend legado) → 200
 - [ ] Token legado (sem `application_id`) emitido antes do deploy continua confirmando
 
-Rollback: remover `AUTH_APPLICATIONS` do ambiente → volta ao comportamento legado; a coluna nova é anulável e pode ficar.
+Notas de deploy: rodar a task do migrator (`prisma migrate deploy`) ANTES de subir a nova versão da API, pois o código passa a gravar `verification_tokens.application_id`.
+
+Rollback: substituir `AUTH_APPLICATIONS` por `AUTH_APP_URLS` com as mesmas chaves (via `auth_extra_environment` no Terraform). Remover `AUTH_APPLICATIONS` sem substituir faz os ids configurados virarem desconhecidos (400 `AUTH_APP_URL_UNCONFIGURED`). A coluna nova é anulável e pode ficar.
 
 Registro: _(PRs, saídas, datas)_
 
