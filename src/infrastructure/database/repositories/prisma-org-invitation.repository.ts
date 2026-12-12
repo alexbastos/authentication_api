@@ -20,6 +20,8 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
         invitedBy: data.invitedBy,
         tokenHash: data.tokenHash,
         expiresAt: data.expiresAt,
+        applicationId: data.applicationId ?? null,
+        revokedAt: data.revokedAt ?? null,
       },
       include: { organization: { select: { name: true } } },
     });
@@ -135,6 +137,8 @@ export class PrismaOrgInvitationRepository implements IOrgInvitationRepository {
       tokenHash: record.tokenHash,
       expiresAt: record.expiresAt,
       acceptedAt: record.acceptedAt,
+      applicationId: record.applicationId ?? null,
+      revokedAt: record.revokedAt ?? null,
       createdAt: record.createdAt,
       organizationName: record.organization?.name,
     });

@@ -13,6 +13,7 @@ export function testPrisma(): PrismaClient {
 }
 
 const TABLES = [
+  'organization_products',
   'user_consents',
   'organization_members',
   'org_invitations',

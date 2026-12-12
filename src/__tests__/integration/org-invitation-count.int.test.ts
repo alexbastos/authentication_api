@@ -11,6 +11,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)('PrismaOrgInvitationRepository.c
   let inviterId: string;
   let activeOrgId: string;
   let inactiveOrgId: string;
+  let otherActiveOrgId: string;
   let seq = 0;
 
   const invite = (organizationId: string, overrides: { email?: string; expiresAt?: Date; acceptedAt?: Date | null } = {}) => {
@@ -37,6 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)('PrismaOrgInvitationRepository.c
     await resetDb(p);
     inviterId = (await p.user.create({ data: { name: 'Inviter', email: 'inviter@example.com', emailVerified: true } })).id;
     activeOrgId = (await p.organization.create({ data: { name: 'Active', slug: 'active', isActive: true } })).id;
+    otherActiveOrgId = (await p.organization.create({ data: { name: 'Other', slug: 'other', isActive: true } })).id;
     inactiveOrgId = (await p.organization.create({ data: { name: 'Inactive', slug: 'inactive', isActive: false } })).id;
   });
 
@@ -46,7 +48,8 @@ describe.skipIf(!process.env.DATABASE_URL_TEST)('PrismaOrgInvitationRepository.c
 
   it('counts only valid, unaccepted invitations of active organizations', async () => {
     await invite(activeOrgId);
-    await invite(activeOrgId, { expiresAt: new Date(Date.now() - HOUR) }); // expired
+    // Expired/accepted ones live in other organizations: one pending invitation per (organization, email).
+    await invite(otherActiveOrgId, { expiresAt: new Date(Date.now() - HOUR) }); // expired
     await invite(activeOrgId, { acceptedAt: new Date() }); // accepted
     await invite(inactiveOrgId); // inactive org
     await invite(activeOrgId, { email: 'other@example.com' }); // other recipient
