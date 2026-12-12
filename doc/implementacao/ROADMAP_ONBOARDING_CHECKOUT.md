@@ -40,9 +40,9 @@ Registre a evidência de cada portão na seção **Registro** ao final da etapa.
 **Objetivo:** homologação provisionada por Terraform, decisões arquiteturais registradas e spike do Asaas concluído.
 
 Entregas
-- [ ] ADR-001 Topologia: RDS separado para auth e para cobrança; SQS + DLQ para webhooks; EventBridge para eventos de assinatura
-- [ ] ADR-002 Requisitos não funcionais: login p95 < 300 ms, `/users/me` p95 < 150 ms, checkout start p95 < 1,5 s (inclui Asaas), RPO 5 min / RTO 1 h (preencher com os valores aprovados)
-- [ ] ADR-003 Identidade compartilhada entre marcas (texto LGPD, comportamento de "e-mail já cadastrado")
+- [x] [ADR-001](../adr/ADR-001-topologia-dados-e-mensageria.md) Topologia (Aceito): RDS separado para auth e para cobrança; SQS + DLQ para webhooks; EventBridge para eventos de assinatura
+- [x] [ADR-002](../adr/ADR-002-requisitos-nao-funcionais.md) Requisitos não funcionais (Proposto, números aguardam aprovação): login p95 < 300 ms, `/users/me` p95 < 150 ms, checkout start p95 < 1,5 s (inclui Asaas), RPO 5 min / RTO 1 h (preencher com os valores aprovados)
+- [x] [ADR-003](../adr/ADR-003-identidade-compartilhada-entre-marcas.md) Identidade compartilhada entre marcas (Proposto; texto LGPD em rascunho, a validar pelo jurídico)
 - [ ] `infra-terraform-proposta/envs/homolog` aplicado: VPC, RDS auth, Redis, ECS auth, ALB + WAF, segredos, SES
 - [ ] Spike Asaas sandbox: cartão hospedado, Pix, cupom no 1º período, renovação, webhook, timeout (relatório curto)
 
