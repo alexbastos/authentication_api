@@ -2,7 +2,11 @@
 
 import { Type, Static } from '@sinclair/typebox';
 
-const NameSchema = Type.String({ minLength: 2, maxLength: 100 });
+// No leading/trailing whitespace, so the raw length equals the trimmed length
+// and minLength rejects whitespace-only and too-short-after-trim names.
+const TRIMMED_PATTERN = '^\\S(.*\\S)?$';
+
+const NameSchema = Type.String({ minLength: 2, maxLength: 100, pattern: TRIMMED_PATTERN });
 
 const CommonOnboardingFields = {
   // Same bound as the user profile locale (users.locale column).
@@ -27,7 +31,7 @@ const IndividualOnboardingBodySchema = Type.Object({
   occupation: Type.Optional(Type.String({
     enum: ['orthopedic-surgeon', 'general-surgeon', 'general-practitioner', 'resident', 'student', 'educator', 'other'],
   })),
-  referralSource: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+  referralSource: Type.Optional(Type.String({ minLength: 1, maxLength: 200, pattern: TRIMMED_PATTERN })),
   ...CommonOnboardingFields,
 }, strictKeys(['accountType', 'name', 'occupation', 'referralSource', 'locale', 'acceptedTerms', 'marketingOptIn']));
 

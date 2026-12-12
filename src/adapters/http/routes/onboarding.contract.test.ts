@@ -118,6 +118,18 @@ describe("POST /onboarding contract", () => {
 		["empty organizationName", { ...organization, organizationName: "" }],
 		["userId in body (IDOR)", { ...individual, userId: "someone-else" }],
 		["unknown accountType", { ...individual, accountType: "OTHER" }],
+		["whitespace-only name", { ...individual, name: "   " }],
+		["name with trailing space ('  a ')", { ...individual, name: "  a " }],
+		["name with leading space", { ...individual, name: " Ana" }],
+		["whitespace-only organizationName", { ...organization, organizationName: "     " }],
+		["organizationName padded", { ...organization, organizationName: " Clinica " }],
+		["whitespace-only referralSource", { ...individual, referralSource: "   " }],
+		["acceptedTerms as string 'true'", { ...individual, acceptedTerms: "true" }],
+		["acceptedTerms as 1", { ...individual, acceptedTerms: 1 }],
+		["acceptedTerms as [true]", { ...individual, acceptedTerms: [true] }],
+		["marketingOptIn as string 'false'", { ...individual, marketingOptIn: "false" }],
+		["marketingOptIn as 0", { ...individual, marketingOptIn: 0 }],
+		["marketingOptIn as null", { ...individual, marketingOptIn: null }],
 	])("returns 400 for %s and does not call the use case", async (_label, body) => {
 		const res = await post(body);
 		expect(res.statusCode).toBe(400);
@@ -142,6 +154,11 @@ describe("POST /onboarding contract", () => {
 				userAgent: "lightMyRequest",
 			}),
 		);
+	});
+
+	it("accepts names with inner spaces and a referralSource with inner spaces", async () => {
+		const res = await post({ ...individual, name: "Ana  Maria", referralSource: "a friend" });
+		expect(res.statusCode).toBe(201);
 	});
 
 	it("accepts a valid ORGANIZATION body", async () => {
