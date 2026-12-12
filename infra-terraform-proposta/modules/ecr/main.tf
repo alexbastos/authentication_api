@@ -9,8 +9,9 @@ variable "repositories" {
 }
 
 variable "keep_images" {
-  type    = number
-  default = 30
+  description = "Imagens mantidas por repositório. Cada versão ocupa 2 (runtime + -migrator)."
+  type        = number
+  default     = 60
 }
 
 resource "aws_ecr_repository" "this" {

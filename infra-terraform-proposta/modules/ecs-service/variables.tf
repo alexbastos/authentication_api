@@ -71,6 +71,12 @@ variable "secrets" {
   default     = {}
 }
 
+variable "migration_secrets" {
+  description = "Segredos injetados na task de migração (menor privilégio). null = usa var.secrets."
+  type        = map(string)
+  default     = null
+}
+
 variable "secret_kms_key_arns" {
   description = "KMS keys de segredos que não usam a chave padrão (ex.: segredo gerenciado do RDS)."
   type        = list(string)

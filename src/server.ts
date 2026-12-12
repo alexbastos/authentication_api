@@ -15,8 +15,17 @@ async function main() {
   } catch (err) {
     // Only the generic message is logged: never key material or paths.
     console.error(`[FATAL] ${err instanceof Error ? err.message : 'JWT key verification failed'}`);
-    await container.shutdown();
-    process.exit(1);
+    // Never hang or throw before exiting: shutdown gets 5s, then the process exits regardless.
+    try {
+      await Promise.race([
+        container.shutdown(),
+        new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+      ]);
+    } catch {
+      // ignore: exiting anyway
+    } finally {
+      process.exit(1);
+    }
   }
 
   const app = await buildApp(env, container);

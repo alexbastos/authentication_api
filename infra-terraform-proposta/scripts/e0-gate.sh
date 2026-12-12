@@ -39,6 +39,9 @@ Opções:
   --skip-waf                   Não executa o teste de rate limit (${WAF_REQUESTS} requisições)
   -h, --help                   Mostra esta ajuda
 
+O portão é pensado para homolog: em prod o ECS Exec fica desabilitado e o
+isolamento é pulado (SKIP).
+
 Requer: terraform, aws, curl (hey é opcional; sem ele usa curl em paralelo) e
 credenciais AWS válidas. O teste de isolamento também requer o session-manager-plugin.
 Sai com código diferente de 0 se alguma checagem der FAIL.
@@ -150,7 +153,9 @@ if [[ -z "${AUTH_DB}" ]]; then
   AUTH_DB="${AUTH_DB%%:*}"
   [[ "${AUTH_DB}" =~ ^[A-Za-z0-9.-]+$ ]] || AUTH_DB=""
 fi
-if [[ -z "${BILLING_DB}" ]]; then
+if [[ "${ENV_NAME}" == "prod" ]]; then
+  skip "isolamento: ECS Exec desabilitado em prod; validar em homolog"
+elif [[ -z "${BILLING_DB}" ]]; then
   skip "isolamento: sem --billing-db-endpoint (e sem output billing_db_endpoint)"
 elif [[ -z "${AUTH_DB}" ]]; then
   fail "isolamento: sem controle positivo; informe --auth-db-endpoint"

@@ -11,7 +11,8 @@ data "aws_region" "current" {}
 
 locals {
   has_alb     = var.attach_to_alb
-  secret_arns = distinct([for v in values(var.secrets) : regex("^(arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+)", v)[0]])
+  all_secrets = merge(var.secrets, coalesce(var.migration_secrets, {}))
+  secret_arns = distinct([for v in values(local.all_secrets) : regex("^(arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+)", v)[0]])
 
   log_config = {
     logDriver = "awslogs"
@@ -63,7 +64,7 @@ resource "aws_iam_role_policy_attachment" "execution" {
 
 # A execution role lê SOMENTE os segredos deste serviço.
 resource "aws_iam_role_policy" "execution_secrets" {
-  count = length(var.secrets) > 0 ? 1 : 0
+  count = length(local.all_secrets) > 0 ? 1 : 0
   role  = aws_iam_role.execution.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -154,6 +155,7 @@ resource "aws_ecs_task_definition" "migrate" {
     name    = "${var.name}-migrate"
     image   = coalesce(var.migration_image, var.image)
     command = var.migration_command
+    secrets = [for k, v in coalesce(var.migration_secrets, var.secrets) : { name = k, valueFrom = v }]
   })])
 }
 

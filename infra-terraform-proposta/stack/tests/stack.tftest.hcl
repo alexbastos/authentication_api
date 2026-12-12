@@ -121,6 +121,11 @@ run "auth_api_runtime_contract" {
   }
 
   assert {
+    condition     = output.auth_runtime_contract.migration_secret_names == ["DATABASE_URL"]
+    error_message = "A task de migração deve receber apenas DATABASE_URL (menor privilégio)."
+  }
+
+  assert {
     condition     = output.auth_runtime_contract.require_datastore_tls == "true"
     error_message = "REQUIRE_DATASTORE_TLS deve ser \"true\" na auth-api."
   }

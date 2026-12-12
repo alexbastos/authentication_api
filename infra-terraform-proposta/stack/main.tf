@@ -37,6 +37,8 @@ locals {
     S3_AVATAR_BUCKET      = aws_s3_bucket.avatars.bucket
   }, var.auth_extra_environment)
 
+  # Menor privilégio: a task de migração só recebe a DATABASE_URL.
+  auth_migration_secrets = { DATABASE_URL = aws_secretsmanager_secret.auth["database-url"].arn }
   auth_secrets = {
     DATABASE_URL         = aws_secretsmanager_secret.auth["database-url"].arn
     REDIS_PASSWORD       = module.redis.auth_secret_arn
@@ -66,6 +68,8 @@ module "network" {
 module "ecr" {
   source       = "../modules/ecr"
   repositories = ["${var.project}/auth-api", "${var.project}/billing-api"]
+  # Cada versão publica 2 imagens (runtime + -migrator): dobra a retenção para manter a janela de rollback.
+  keep_images = 60
 }
 
 # ─── Borda ───────────────────────────────────────────────────────────────
@@ -217,8 +221,9 @@ module "auth_api" {
   enable_execute_command = var.enable_execute_command
   log_retention_days     = var.log_retention_days
 
-  environment = local.auth_environment
-  secrets     = local.auth_secrets
+  environment       = local.auth_environment
+  secrets           = local.auth_secrets
+  migration_secrets = local.auth_migration_secrets
 
   attach_task_policy = true
 

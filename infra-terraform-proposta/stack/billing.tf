@@ -89,6 +89,7 @@ module "billing_api" {
   log_retention_days     = var.log_retention_days
   environment            = local.billing_common_env
   secrets                = local.billing_secrets
+  migration_secrets      = var.enable_billing ? { DATABASE_URL = local.billing_secrets["DATABASE_URL"] } : {}
 
   # A API só PUBLICA na fila (webhook persistido -> fila). Não consome nem publica eventos.
   attach_task_policy = true
