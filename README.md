@@ -285,9 +285,9 @@ Erros:
 | `409` | `ONBOARDING_ALREADY_COMPLETED` | Onboarding já concluído (inclui chamadas paralelas: uma vence, as demais recebem 409) |
 | `409` | `INDIVIDUAL_ACCOUNT_RESTRICTED` | Operação de equipe numa conta individual (ver abaixo) |
 
-Situação em `GET /users/me`: o campo `onboarding` traz `{ status: "pending" | "completed", completedAt, pendingInvitations }`. `GET /organizations` passa a devolver `type` (`INDIVIDUAL` | `ORGANIZATION`) e `plan` (`STARTER` | `PRO` | `ENTERPRISE`) em cada item.
+Situação em `GET /users/me`: o campo `onboarding` traz `{ status: "pending" | "completed", completedAt, pendingInvitations }`; `pendingInvitations` só aparece quando `status` é `pending`. `GET /organizations` passa a devolver `type` (`INDIVIDUAL` | `ORGANIZATION`) e `plan` (`STARTER` | `PRO` | `ENTERPRISE`) em cada item.
 
-Contas individuais não aceitam equipe: convidar membros, aceitar convite para ela, trocar papel e remover membro retornam `409 INDIVIDUAL_ACCOUNT_RESTRICTED`. Aceitar um convite para uma organização `ORGANIZATION` conclui o onboarding do usuário na mesma transação (e responde `409 ONBOARDING_ALREADY_COMPLETED` se o onboarding direto vencer a corrida).
+Contas individuais não aceitam equipe: convidar membros, aceitar convite para ela, trocar papel e remover membro retornam `409 INDIVIDUAL_ACCOUNT_RESTRICTED`. Aceitar um convite para qualquer organização que não seja `INDIVIDUAL` conclui o onboarding do usuário na mesma transação; se ele já estava concluído, o aceite continua válido, cria o vínculo e preserva a data original. A verificação do tipo da organização no momento do aceite é a autoritativa e roda dentro da transação (a checagem no caso de uso é só um atalho). Aceite de convite e `POST /onboarding` simultâneos são serializados por lock na linha do usuário; quem recebe `409 ONBOARDING_ALREADY_COMPLETED` é o `POST /onboarding` concorrente, nunca o aceite.
 
 Ordem de deploy: (1) `npm run db:migrate:prod`; (2) deploy da API (com `TERMS_VERSION` e `PRIVACY_VERSION`); (3) backfill `psql "$DATABASE_URL" -f scripts/backfill-onboarding.sql` (marca como concluídos os usuários que já pertencem a uma organização ativa; idempotente, em transação); (4) queries de verificação, no fim do mesmo arquivo (somente `SELECT`; a primeira deve retornar `0`).
 
