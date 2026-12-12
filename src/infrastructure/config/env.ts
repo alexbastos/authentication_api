@@ -22,6 +22,12 @@ const optionalPem = z.preprocess(
   z.string().optional(),
 );
 
+// Version label of an accepted legal document; stored in user_consents.version (VARCHAR(20)).
+const documentVersion = z.preprocess(
+  (value) => value === '' ? undefined : value,
+  z.string().trim().min(1).max(20).regex(/^[A-Za-z0-9._-]+$/).optional(),
+);
+
 const trustedProxyCidrs = z.string().default('').superRefine((value, context) => {
   for (const entry of value.split(',').map((item) => item.trim()).filter(Boolean)) {
     const [address, prefix, ...extra] = entry.split('/');
@@ -174,6 +180,10 @@ const envSchema = z.object({
   // Avatar / S3 Storage
   S3_AVATAR_BUCKET: z.string().default('authentication-api-avatars'),
   AVATAR_MAX_SIZE_MB: z.coerce.number().int().min(1).max(20).default(5),
+
+  // Onboarding — versions of the documents the user accepts (never taken from the client)
+  TERMS_VERSION: documentVersion,
+  PRIVACY_VERSION: documentVersion,
 }).superRefine((env, context) => {
   if (Boolean(env.JWT_PRIVATE_KEY) !== Boolean(env.JWT_PUBLIC_KEY)) {
     context.addIssue({
@@ -209,6 +219,11 @@ const envSchema = z.object({
       path: ['DATA_ENCRYPTION_KEY'],
       message: 'Required in production to encrypt MFA and webhook secrets at rest',
     });
+  }
+  for (const key of ['TERMS_VERSION', 'PRIVACY_VERSION'] as const) {
+    if (env.NODE_ENV === 'production' && !env[key]) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'Required in production to record accepted document versions' });
+    }
   }
   if (env.NODE_ENV === 'production' && env.CORS_ORIGIN.split(',').map((value) => value.trim()).includes('*')) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['CORS_ORIGIN'], message: 'Wildcard CORS is forbidden in production' });

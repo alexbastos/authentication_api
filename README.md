@@ -217,6 +217,8 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `RATE_LIMIT_MAX` | Máximo de requests por janela | `100` |
 | `RATE_LIMIT_WINDOW_MS` | Janela do rate limit (ms) | `60000` |
 | `CORS_ORIGIN` | Origens permitidas (separadas por vírgula) | `http://localhost:3001` |
+| `TERMS_VERSION` | Versão dos Termos de Uso gravada no consentimento do onboarding (1-20 caracteres `[A-Za-z0-9._-]`); obrigatória em produção | `dev` fora de produção |
+| `PRIVACY_VERSION` | Versão da Política de Privacidade (e do opt-in de marketing) gravada no onboarding; mesmas regras de `TERMS_VERSION` | `dev` fora de produção |
 
 ---
 

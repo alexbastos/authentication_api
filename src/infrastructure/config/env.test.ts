@@ -261,3 +261,40 @@ describe("parseEnv AUTH_APPLICATIONS", () => {
 		);
 	});
 });
+
+describe("parseEnv document versions", () => {
+	const issuesFor = (source: NodeJS.ProcessEnv) => {
+		const result = parseEnv(source);
+		return result.success ? [] : result.issues.map((issue) => issue.path);
+	};
+
+	it("requires TERMS_VERSION and PRIVACY_VERSION in production", () => {
+		const paths = issuesFor({ ...base, NODE_ENV: "production" });
+		expect(paths).toContain("TERMS_VERSION");
+		expect(paths).toContain("PRIVACY_VERSION");
+	});
+
+	it("accepts the versions in production and exposes them", () => {
+		const paths = issuesFor({
+			...base,
+			NODE_ENV: "production",
+			TERMS_VERSION: "2026-12",
+			PRIVACY_VERSION: "2026-12",
+		});
+		expect(paths).not.toContain("TERMS_VERSION");
+		expect(paths).not.toContain("PRIVACY_VERSION");
+		const dev = parseEnv({ ...base, TERMS_VERSION: "2026-12", PRIVACY_VERSION: "2026-11" });
+		expect(dev.success && [dev.data.TERMS_VERSION, dev.data.PRIVACY_VERSION]).toEqual(["2026-12", "2026-11"]);
+	});
+
+	it("is optional outside production", () => {
+		const result = parseEnv({ ...base, TERMS_VERSION: "" });
+		expect(result.success).toBe(true);
+		if (result.success) expect(result.data.TERMS_VERSION).toBeUndefined();
+	});
+
+	it("rejects versions longer than the 20-char column or with unsafe characters", () => {
+		expect(issuesFor({ ...base, TERMS_VERSION: "x".repeat(21) })).toContain("TERMS_VERSION");
+		expect(issuesFor({ ...base, PRIVACY_VERSION: "v 1<script>" })).toContain("PRIVACY_VERSION");
+	});
+});

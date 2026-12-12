@@ -20,6 +20,7 @@ import { PrismaAuthorizationCodeRepository } from './infrastructure/database/rep
 import { PrismaOAuthConsentRepository } from './infrastructure/database/repositories/prisma-oauth-consent.repository.js';
 import { PrismaMfaRepository } from './infrastructure/database/repositories/prisma-mfa.repository.js';
 import { PrismaAccountSecurityRepository } from './infrastructure/database/repositories/prisma-account-security.repository.js';
+import { PrismaOnboardingRepository } from './infrastructure/database/repositories/prisma-onboarding.repository.js';
 import { HttpWebhookDispatcher } from './infrastructure/webhook/webhook-dispatcher.js';
 import { SecureWebhookUrlValidator } from './infrastructure/webhook/webhook-url-validator.js';
 import { RedisCacheProvider } from './infrastructure/cache/redis-cache.provider.js';
@@ -75,6 +76,8 @@ import { AcceptInvitationUseCase } from './application/use-cases/organization/ac
 import { RemoveMemberUseCase } from './application/use-cases/organization/remove-member.use-case.js';
 import { ChangeMemberRoleUseCase } from './application/use-cases/organization/change-member-role.use-case.js';
 import { ListOrganizationMembersUseCase } from './application/use-cases/organization/list-organization-members.use-case.js';
+// Use Cases — Onboarding
+import { CompleteOnboardingUseCase } from './application/use-cases/onboarding/complete-onboarding.use-case.js';
 // Use Cases — RBAC
 import { ListPermissionsUseCase } from './application/use-cases/rbac/list-permissions.use-case.js';
 import { CreateCustomRoleUseCase } from './application/use-cases/rbac/create-custom-role.use-case.js';
@@ -145,6 +148,7 @@ export interface Container {
   oauthController: OAuthController;
   mfaController: MfaController;
   orgRepository: PrismaOrganizationRepository;
+  completeOnboardingUseCase: CompleteOnboardingUseCase;
 
   // Middleware
   authMiddleware: ReturnType<typeof createAuthMiddleware>;
@@ -219,6 +223,7 @@ export function createContainer(env: Env): Container {
   const oauthConsentRepository = new PrismaOAuthConsentRepository(prisma);
   const mfaRepository = new PrismaMfaRepository(prisma, dataProtector);
   const accountSecurityRepository = new PrismaAccountSecurityRepository(prisma);
+  const onboardingRepository = new PrismaOnboardingRepository(prisma);
 
   const webhookUrlValidator = new SecureWebhookUrlValidator();
   const webhookDispatcher = new HttpWebhookDispatcher(webhookUrlValidator, 5000);
@@ -319,6 +324,12 @@ export function createContainer(env: Env): Container {
   const removeMemberUC = new RemoveMemberUseCase(orgRepository);
   const changeMemberRoleUC = new ChangeMemberRoleUseCase(orgRepository);
   const listOrganizationMembersUC = new ListOrganizationMembersUseCase(orgRepository);
+
+  // Onboarding use cases (versions are required in production; "dev" only outside it)
+  const completeOnboardingUC = new CompleteOnboardingUseCase(userRepository, onboardingRepository, {
+    terms: env.TERMS_VERSION ?? 'dev',
+    privacy: env.PRIVACY_VERSION ?? 'dev',
+  });
 
   // RBAC use cases
   const listPermissionsUC = new ListPermissionsUseCase(permissionRepository);
@@ -479,6 +490,7 @@ export function createContainer(env: Env): Container {
     oauthController,
     mfaController,
     orgRepository,
+    completeOnboardingUseCase: completeOnboardingUC,
     authMiddleware,
     oauthAuthMiddleware,
     shutdown,
