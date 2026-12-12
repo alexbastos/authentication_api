@@ -10,6 +10,7 @@ ENV_NAME="homolog"
 API_DOMAIN=""
 CLUSTER=""
 BILLING_DB=""
+AUTH_DB=""
 SKIP_WAF=0
 SERVICE="auth-api"
 CONTAINER="auth-api"
@@ -34,6 +35,7 @@ Opções:
   --cluster <nome>             Cluster ECS (padrão: plataforma-<env>)
   --billing-db-endpoint <host> Endpoint do banco da cobrança (padrão: output billing_db_endpoint;
                                sem valor, o teste de isolamento é pulado com aviso)
+  --auth-db-endpoint <host>    Banco da auth-api, controle positivo do isolamento (padrão: output auth_db_endpoint)
   --skip-waf                   Não executa o teste de rate limit (${WAF_REQUESTS} requisições)
   -h, --help                   Mostra esta ajuda
 
@@ -54,6 +56,7 @@ while [[ $# -gt 0 ]]; do
     --api-domain) [[ $# -ge 2 ]] || die "--api-domain requer um valor"; API_DOMAIN="$2"; shift 2 ;;
     --cluster) [[ $# -ge 2 ]] || die "--cluster requer um valor"; CLUSTER="$2"; shift 2 ;;
     --billing-db-endpoint) [[ $# -ge 2 ]] || die "--billing-db-endpoint requer um valor"; BILLING_DB="$2"; shift 2 ;;
+    --auth-db-endpoint) [[ $# -ge 2 ]] || die "--auth-db-endpoint requer um valor"; AUTH_DB="$2"; shift 2 ;;
     --skip-waf) SKIP_WAF=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "opção desconhecida: $1" ;;
@@ -69,6 +72,9 @@ fi
 if [[ -n "${BILLING_DB}" && ! "${BILLING_DB}" =~ ^[A-Za-z0-9.-]+$ ]]; then
   die "--billing-db-endpoint inválido (use apenas o host, sem porta)"
 fi
+if [[ -n "${AUTH_DB}" && ! "${AUTH_DB}" =~ ^[A-Za-z0-9.-]+$ ]]; then
+  die "--auth-db-endpoint inválido (use apenas o host, sem porta)"
+fi
 
 for dep in terraform aws curl; do
   command -v "${dep}" >/dev/null 2>&1 || die "dependência ausente: ${dep}"
@@ -81,6 +87,21 @@ BACKEND="${ENVS_DIR}/${ENV_NAME}.backend.hcl"
 [[ -f "${TFVARS}" ]] || die "arquivo não encontrado: ${TFVARS}"
 [[ -f "${BACKEND}" ]] || die "arquivo não encontrado: ${BACKEND}"
 
+TMP_FILE="$(mktemp)"
+trap 'rm -f "${TMP_FILE}"' EXIT
+
+# JS executado na task (node existe na imagem de runtime): classifica a conexão TCP.
+probe_js() {
+  cat <<JS
+const net=require('net');
+function p(h){return new Promise(r=>{const s=net.connect({host:h,port:${3:-5432}});s.setTimeout(3000);
+s.on('connect',()=>{s.destroy();r('CONNECTED')});
+s.on('timeout',()=>{s.destroy();r('TIMEOUT')});
+s.on('error',e=>{s.destroy();r(e.code==='ECONNREFUSED'?'REFUSED':'ERROR:'+String(e.code||'UNKNOWN').replace(/[^A-Za-z0-9_]/g,''))})})}
+(async()=>{const c=await p('$1');const b=await p('$2');console.log('E0_CTRL='+c+' E0_BILL='+b)})();
+JS
+}
+
 tf_output() { terraform -chdir="${STACK_DIR}" output -raw "$1" 2>/dev/null || true; }
 
 echo "== Portão E0 (${ENV_NAME}, https://${API_DOMAIN}) =="
@@ -88,16 +109,20 @@ echo "== Portão E0 (${ENV_NAME}, https://${API_DOMAIN}) =="
 # 1. Plan sem drift
 echo "-- 1/4 terraform plan"
 plan_rc=0
-if terraform -chdir="${STACK_DIR}" init -input=false -backend-config="${BACKEND}" >/dev/null 2>&1; then
+if terraform -chdir="${STACK_DIR}" init -input=false -reconfigure -backend-config="${BACKEND}" >"${TMP_FILE}" 2>&1; then
   terraform -chdir="${STACK_DIR}" plan -input=false -lock=false -detailed-exitcode \
-    -var-file="${TFVARS}" >/dev/null 2>&1 || plan_rc=$?
+    -var-file="${TFVARS}" >"${TMP_FILE}" 2>&1 || plan_rc=$?
 else
   plan_rc=1
 fi
 case "${plan_rc}" in
   0) pass "terraform plan sem diferenças" ;;
-  2) fail "terraform plan tem diferenças (drift ou mudanças pendentes)" ;;
-  *) fail "terraform init/plan falhou (código ${plan_rc}); rode manualmente para ver o erro" ;;
+  2)
+    fail "terraform plan tem diferenças (drift ou mudanças pendentes)"
+    grep -E '^Plan:|^  # ' "${TMP_FILE}" | head -20 | sed 's/^/      /' || true ;;
+  *)
+    fail "terraform init/plan falhou (código ${plan_rc}); últimas linhas:"
+    tail -n 20 "${TMP_FILE}" | sed 's/^/      /' ;;
 esac
 
 # 2. Health
@@ -118,25 +143,36 @@ if [[ -z "${BILLING_DB}" ]]; then
   BILLING_DB="${BILLING_DB%%:*}"
   [[ "${BILLING_DB}" =~ ^[A-Za-z0-9.-]+$ ]] || BILLING_DB=""
 fi
+if [[ -z "${AUTH_DB}" ]]; then
+  AUTH_DB="$(tf_output auth_db_endpoint)"
+  AUTH_DB="${AUTH_DB%%:*}"
+  [[ "${AUTH_DB}" =~ ^[A-Za-z0-9.-]+$ ]] || AUTH_DB=""
+fi
 if [[ -z "${BILLING_DB}" ]]; then
   skip "isolamento: sem --billing-db-endpoint (e sem output billing_db_endpoint)"
+elif [[ -z "${AUTH_DB}" ]]; then
+  fail "isolamento: sem controle positivo; informe --auth-db-endpoint"
 else
   task_arn="$(aws ecs list-tasks --cluster "${CLUSTER}" --service-name "${SERVICE}" \
     --desired-status RUNNING --query 'taskArns[0]' --output text 2>/dev/null || true)"
   if [[ -z "${task_arn}" || "${task_arn}" == "None" ]]; then
     fail "isolamento: nenhuma task RUNNING do serviço ${SERVICE} no cluster ${CLUSTER}"
   else
+    probe_b64="$(probe_js "${AUTH_DB}" "${BILLING_DB}" 5432 | base64 | tr -d '\n')"
     exec_out="$(aws ecs execute-command --cluster "${CLUSTER}" --task "${task_arn}" \
       --container "${CONTAINER}" --interactive \
-      --command "sh -c 'nc -z -w 3 ${BILLING_DB} 5432 >/dev/null 2>&1; echo E0_NC_RC=\$?'" 2>&1 || true)"
-    if [[ "${exec_out}" =~ E0_NC_RC=([0-9]+) ]]; then
-      if [[ "${BASH_REMATCH[1]}" == "0" ]]; then
-        fail "isolamento: auth-api ALCANÇOU ${BILLING_DB}:5432 (deveria estar bloqueado)"
+      --command "sh -c 'node -e \"eval(Buffer.from(\\\"${probe_b64}\\\",\\\"base64\\\").toString())\"'" 2>&1 || true)"
+    if [[ "${exec_out}" =~ E0_CTRL=([A-Za-z0-9_:]+)[[:space:]]+E0_BILL=([A-Za-z0-9_:]+) ]]; then
+      ctrl="${BASH_REMATCH[1]}"; bill="${BASH_REMATCH[2]}"
+      if [[ "${ctrl}" != "CONNECTED" ]]; then
+        fail "isolamento: controle positivo falhou (auth-db=${ctrl}, billing-db=${bill})"
+      elif [[ "${bill}" == "TIMEOUT" || "${bill}" == "REFUSED" ]]; then
+        pass "isolamento: auth-db=${ctrl}, billing-db=${bill}"
       else
-        pass "isolamento: auth-api não alcança ${BILLING_DB}:5432"
+        fail "isolamento: auth-db=${ctrl}, billing-db=${bill} (esperado TIMEOUT ou REFUSED)"
       fi
     else
-      fail "isolamento: inconclusivo (ECS Exec indisponível ou session-manager-plugin ausente)"
+      fail "isolamento: inconclusivo, sem resultado da sonda (ECS Exec indisponível ou session-manager-plugin ausente)"
     fi
   fi
 fi
@@ -147,22 +183,27 @@ if [[ "${SKIP_WAF}" -eq 1 ]]; then
   skip "WAF: --skip-waf informado"
 else
   url="https://${API_DOMAIN}${LOGIN_PATH}"
-  codes_file="$(mktemp)"
-  trap 'rm -f "${codes_file}"' EXIT
-  if [[ "${HAVE_HEY}" -eq 1 ]]; then
-    hey -n "${WAF_REQUESTS}" -c "${WAF_CONCURRENCY}" -m POST \
-      -T 'application/json' -d "${DUMMY_BODY}" "${url}" >"${codes_file}" 2>/dev/null || true
-    n403="$(grep -c '^ *\[403\]' "${codes_file}" || true)"
+  codes_file="${TMP_FILE}"
+  base_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+    -H 'Content-Type: application/json' -d "${DUMMY_BODY}" "${url}" || true)"
+  if [[ "${base_code}" == "403" ]]; then
+    fail "WAF: baseline já retornou 403, não dá para atribuir ao WAF"
   else
-    seq 1 "${WAF_REQUESTS}" | xargs -P "${WAF_CONCURRENCY}" -I{} \
-      curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 -X POST \
-      -H 'Content-Type: application/json' -d "${DUMMY_BODY}" "${url}" >"${codes_file}" 2>/dev/null || true
-    n403="$(grep -c '^403$' "${codes_file}" || true)"
-  fi
-  if [[ "${n403}" -ge 1 ]]; then
-    pass "WAF: rate limit ativo (resposta 403 observada)"
-  else
-    fail "WAF: nenhum 403 em ${WAF_REQUESTS} requisições"
+    if [[ "${HAVE_HEY}" -eq 1 ]]; then
+      hey -n "${WAF_REQUESTS}" -c "${WAF_CONCURRENCY}" -m POST \
+        -T 'application/json' -d "${DUMMY_BODY}" "${url}" >"${codes_file}" 2>/dev/null || true
+      n403="$(grep -c '^ *\[403\]' "${codes_file}" || true)"
+    else
+      seq 1 "${WAF_REQUESTS}" | xargs -P "${WAF_CONCURRENCY}" -I{} \
+        curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 -X POST \
+        -H 'Content-Type: application/json' -d "${DUMMY_BODY}" "${url}" >"${codes_file}" 2>/dev/null || true
+      n403="$(grep -c '^403$' "${codes_file}" || true)"
+    fi
+    if [[ "${n403}" -ge 1 ]]; then
+      pass "WAF: baseline ${base_code}, rajada com ${n403} resposta(s) 403"
+    else
+      fail "WAF: baseline ${base_code}, nenhum 403 em ${WAF_REQUESTS} requisições"
+    fi
   fi
 fi
 

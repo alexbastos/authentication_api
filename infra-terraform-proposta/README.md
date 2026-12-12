@@ -134,13 +134,13 @@ Sem estas mudanças, a `auth-api` não roda nesta infraestrutura. Elas entram co
 
 ## Portão E0 — como verificar na homologação
 
-Depois do `terraform apply` (com `terraform init` já feito em `stack/`), rode:
+Depois do `terraform apply`, rode (o script executa `terraform init -reconfigure` com o backend do ambiente):
 
 ```bash
 scripts/e0-gate.sh --env homolog --api-domain <api_domain>
-# opções: --cluster <nome> --billing-db-endpoint <host> --skip-waf   (veja --help)
+# opções: --cluster <nome> --billing-db-endpoint <host> --auth-db-endpoint <host> --skip-waf   (veja --help)
 ```
-O script confere: (1) `terraform plan -detailed-exitcode` sem diferenças, (2) `/health/authentication_api` = 200, (3) a task `auth-api` **não** alcança o banco da cobrança na porta 5432 (via ECS Exec; sem endpoint o teste é pulado), (4) rate limit do WAF (600 requisições inválidas ao login; espera ao menos um `403`). Cada checagem imprime `PASS`/`FAIL`/`SKIP` e o código de saída é ≠ 0 se houver `FAIL`. Requer `terraform`, `aws`, `curl` (`hey` opcional) e o `session-manager-plugin`.
+O script confere: (1) `terraform plan -detailed-exitcode` sem diferenças, (2) `/health/authentication_api` = 200, (3) a task `auth-api` **não** alcança o banco da cobrança na porta 5432 (sonda `node` via ECS Exec, com controle positivo no banco da auth; sem endpoint da cobrança o teste é pulado), (4) rate limit do WAF (600 requisições inválidas ao login; baseline não pode ser 403 e a rajada deve conter ao menos um `403`). Cada checagem imprime `PASS`/`FAIL`/`SKIP` e o código de saída é ≠ 0 se houver `FAIL`. Requer `terraform`, `aws`, `curl` (`hey` opcional) e o `session-manager-plugin`.
 
 Também conferir no CloudWatch: alarmes criados, flow logs com o `REJECT` do teste de isolamento e métricas do WAF.
 
