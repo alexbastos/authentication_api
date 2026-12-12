@@ -200,8 +200,8 @@ export function createContainer(env: Env): Container {
 
   // Email service (console for dev, SES for prod)
   const emailService = env.EMAIL_PROVIDER === 'ses'
-    ? new AwsSesEmailService(env.EMAIL_FROM_ADDRESS, env.AWS_REGION, env.AWS_ENDPOINT_URL)
-    : new ConsoleEmailService();
+    ? new AwsSesEmailService(env.EMAIL_FROM_ADDRESS, env.AWS_REGION, env.AWS_ENDPOINT_URL, env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS)
+    : new ConsoleEmailService(env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS);
 
   // ─── Repositories ───────────────────────────────────────────────────
   const userRepository = new PrismaUserRepository(prisma);

@@ -63,4 +63,38 @@ describe("renderAccountEmail", () => {
 		const r = renderAccountEmail("reset", { name: "Ana", link, brand });
 		expect(r.text).toContain(link);
 	});
+
+	it("reset email states the configured expiry with singular/plural", () => {
+		const one = renderAccountEmail("reset", {
+			name: "Ana",
+			link,
+			brand,
+			expiresInHours: 1,
+		});
+		expect(one.html).toContain("1 hora.");
+		expect(one.text).toContain("1 hora.");
+		const many = renderAccountEmail("reset", {
+			name: "Ana",
+			link,
+			brand,
+			expiresInHours: 6,
+		});
+		expect(many.html).toContain("6 horas");
+		expect(many.text).toContain("6 horas");
+		expect(many.html).not.toContain("1 hora");
+	});
+
+	it("copy reads well with the default product name", () => {
+		const d = { ...brand, productName: "Sua conta" };
+		const v = renderAccountEmail("verify", { name: "Ana", link, brand: d });
+		const r = renderAccountEmail("reset", {
+			name: "Ana",
+			link,
+			brand: d,
+			expiresInHours: 1,
+		});
+		for (const out of [v.html, v.text, r.html, r.text]) {
+			expect(out).not.toMatch(/no Sua conta/);
+		}
+	});
 });

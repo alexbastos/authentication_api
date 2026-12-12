@@ -37,7 +37,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth'],
       summary: 'Register a new user',
-      description: 'Creates a new user account with email and password. Validates password complexity. Sends a verification email automatically. Optional applicationId selects a configured, allowlisted frontend URL; when omitted, APP_URL preserves the legacy default.',
+      description: 'Creates a new user account with email and password. Validates password complexity. Sends a verification email automatically. Optional applicationId selects the link URL, sender (fromAddress) and product name; AUTH_APPLICATIONS takes precedence over legacy AUTH_APP_URLS; an unknown id returns 400 AUTH_APP_URL_UNCONFIGURED. When omitted, APP_URL preserves the legacy default.',
       body: RegisterBodySchema,
       response: {
         201: RegisterResponseSchema,
@@ -89,7 +89,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Email Verification'],
       summary: 'Verify email address',
-      description: 'Confirms the user email address using the token received by email. Must be called before user can log in. The optional applicationId identifies the application the link was opened from; if the token was issued for a different application the request fails with APPLICATION_MISMATCH (400). Tokens issued without an application, and requests without applicationId, are accepted.',
+      description: 'Confirms the user email address using the token received by email. Must be called before user can log in. The optional applicationId identifies the application the link was opened from; if the token was issued for a different application the request fails with APPLICATION_MISMATCH (400). Tokens issued without an application, and requests without applicationId, are accepted. An applicationId that is not configured returns 400 AUTH_APP_URL_UNCONFIGURED before the token is looked up.',
       body: VerifyEmailBodySchema,
       response: {
         200: MessageResponseSchema,
@@ -110,7 +110,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Email Verification'],
       summary: 'Resend verification email',
-      description: 'Resends the verification email to the given address. Optional applicationId selects a configured frontend URL. Always returns success to prevent user enumeration.\n\n**Security Protections:**\n- Rate Limited to 3 requests per 15 minutes per IP.\n- Cooldown mechanism: will silently ignore requests if the last token was generated less than 2 minutes ago.',
+      description: 'Resends the verification email to the given address. Optional applicationId selects the link URL, sender (fromAddress) and product name; AUTH_APPLICATIONS takes precedence over legacy AUTH_APP_URLS; an unknown id returns 400 AUTH_APP_URL_UNCONFIGURED. Always returns success to prevent user enumeration.\n\n**Security Protections:**\n- Rate Limited to 3 requests per 15 minutes per IP.\n- Cooldown mechanism: will silently ignore requests if the last token was generated less than 2 minutes ago.',
       body: ResendVerificationBodySchema,
       response: {
         200: MessageResponseSchema,
@@ -132,7 +132,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Password Recovery'],
       summary: 'Request password reset',
-      description: 'Sends a password reset email to the given address. Optional applicationId selects a configured frontend URL. Always returns success to prevent user enumeration. Token expires in 1 hour. Limited to 3 requests per 15 minutes per network identity.',
+      description: 'Sends a password reset email to the given address. Optional applicationId selects the link URL, sender (fromAddress) and product name; AUTH_APPLICATIONS takes precedence over legacy AUTH_APP_URLS; an unknown id returns 400 AUTH_APP_URL_UNCONFIGURED. Always returns success to prevent user enumeration. Token expiry follows PASSWORD_RESET_TOKEN_EXPIRY_HOURS. Limited to 3 requests per 15 minutes per network identity.',
       body: ForgotPasswordBodySchema,
       response: {
         200: MessageResponseSchema,

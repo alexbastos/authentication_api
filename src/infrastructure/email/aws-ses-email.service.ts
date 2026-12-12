@@ -6,7 +6,12 @@ export class AwsSesEmailService implements IEmailService {
   private readonly client: SESClient;
   private readonly sourceEmail: string;
 
-  constructor(sourceEmail: string, region: string, endpointUrl?: string) {
+  constructor(
+    sourceEmail: string,
+    region: string,
+    endpointUrl?: string,
+    private readonly passwordResetExpiryHours = 1,
+  ) {
     this.sourceEmail = sourceEmail;
     // Em produção via EC2 Instance Profile, as credenciais são resolvidas automaticamente
     // Em dev com LocalStack, o endpointUrl redireciona para o mock local
@@ -23,7 +28,7 @@ export class AwsSesEmailService implements IEmailService {
 
   async sendPasswordResetEmail(to: string, name: string, token: string, brand: EmailBrand): Promise<void> {
     const link = `${brand.appUrl.trim().replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
-    await this.deliver(to, brand.fromAddress, renderAccountEmail('reset', { name, link, brand }), 'e-mail de redefinição de senha');
+    await this.deliver(to, brand.fromAddress, renderAccountEmail('reset', { name, link, brand, expiresInHours: this.passwordResetExpiryHours }), 'e-mail de redefinição de senha');
   }
 
   private async deliver(
