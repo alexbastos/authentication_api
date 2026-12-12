@@ -124,6 +124,7 @@ export class IssueOrganizationTokenUseCase {
         sid: sessionId,
         aud: audience,
         organizationId: organization.id,
+        orgRole: membership.role,
         ...(boundProductId ? { productId: boundProductId } : {}),
       });
       await this.refreshTokenRepository.create(new RefreshToken({

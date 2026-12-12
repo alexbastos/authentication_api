@@ -213,7 +213,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Organizations'],
       summary: 'Issue a product-scoped access token for an organization',
-      description: 'Requires a valid authentication-api access token. Verifies active organization membership, then returns an RS256 access token for the audience of the requested product (body.productId, optional; defaults to the default product) with org_id, and a separate refresh-token session. When productId is given, the organization must have an ACTIVE entry in that product (403 PRODUCT_NOT_ENABLED otherwise; 400 UNKNOWN_PRODUCT for an unregistered id) and the token carries a product_id claim. The body is optional.',
+      description: 'Requires a valid authentication-api access token. Verifies active organization membership, then returns an RS256 access token for the audience of the requested product (body.productId, optional; defaults to the default product) with org_id and org_role (the caller\'s role in the organization: OWNER, ADMIN, MEMBER or VIEWER), and a separate refresh-token session. When productId is given, the organization must have an ACTIVE entry in that product (403 PRODUCT_NOT_ENABLED otherwise; 400 UNKNOWN_PRODUCT for an unregistered id) and the token carries a product_id claim. The body is optional.',
       params: OrganizationTokenParamsSchema,
       body: OrganizationTokenBodySchema,
       response: {

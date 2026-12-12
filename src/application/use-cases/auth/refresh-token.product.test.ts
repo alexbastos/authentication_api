@@ -3,7 +3,7 @@ import { RefreshToken } from "../../../domain/entities/refresh-token.entity.js";
 import { TokenRevokedError } from "../../../domain/errors/domain-errors.js";
 import { RefreshTokenUseCase } from "./refresh-token.use-case.js";
 
-function build(productId: string | null, entry: { isActive: boolean } | null) {
+function build(productId: string | null, entry: { isActive: boolean } | null, memberRole = "ADMIN") {
 	const existing = new RefreshToken({
 		id: "rt1",
 		token: "digest",
@@ -55,7 +55,7 @@ function build(productId: string | null, entry: { isActive: boolean } | null) {
 		undefined,
 		{
 			findById: vi.fn().mockResolvedValue({ isActive: true }),
-			findMember: vi.fn().mockResolvedValue({ userId: "u1" }),
+			findMember: vi.fn().mockResolvedValue({ userId: "u1", role: memberRole }),
 		} as never,
 		entries as never,
 	);
@@ -100,5 +100,15 @@ describe("RefreshTokenUseCase product entry revalidation", () => {
 		expect(
 			c.tokenManager.generateAccessToken.mock.calls[0][0].productId,
 		).toBeUndefined();
+	});
+});
+
+describe("RefreshTokenUseCase org_role", () => {
+	it("emits the re-read membership role, not a stale one", async () => {
+		const c = build("b", { isActive: true }, "MEMBER");
+		await c.useCase.execute({ refreshToken: "x" });
+		expect(c.tokenManager.generateAccessToken).toHaveBeenCalledWith(
+			expect.objectContaining({ orgRole: "MEMBER" }),
+		);
 	});
 });

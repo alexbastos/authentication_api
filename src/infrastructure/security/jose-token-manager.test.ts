@@ -246,3 +246,46 @@ describe("JoseTokenManager product_id claim", () => {
 		expect(verifiedUnbound.productId).toBeUndefined();
 	});
 });
+
+describe("JoseTokenManager org_role claim", () => {
+	const base = { sub: "u", email: "u@example.com", role: Role.USER, aud: "aud-b" };
+
+	it.each(["OWNER", "ADMIN", "MEMBER", "VIEWER"] as const)(
+		"round-trips org_role %s",
+		async (orgRole) => {
+			const { manager } = await createManager();
+			const token = await manager.generateAccessToken({ ...base, organizationId: "org-1", orgRole });
+			expect(jose.decodeJwt(token).org_role).toBe(orgRole);
+			await expect(
+				manager.verifyAccessToken(token, { allowAnyAudience: true }),
+			).resolves.toMatchObject({ orgRole });
+		},
+	);
+
+	it("omits org_role on tokens without organization", async () => {
+		const { manager } = await createManager();
+		const token = await manager.generateAccessToken(base);
+		expect(jose.decodeJwt(token)).not.toHaveProperty("org_role");
+		const verified = await manager.verifyAccessToken(token, { allowAnyAudience: true });
+		expect(verified.orgRole).toBeUndefined();
+	});
+
+	it.each([["ROOT"], [5], [null]])("rejects org_role %j", async (bad) => {
+		const { manager, privateKey } = await createManager();
+		const token = await new jose.SignJWT({
+			email: "u@example.com",
+			role: Role.USER,
+			tokenUse: "access",
+			jti: "jti-1",
+			org_role: bad,
+		})
+			.setProtectedHeader({ alg: "RS256" })
+			.setSubject("u")
+			.setIssuedAt()
+			.setIssuer("test-issuer")
+			.setAudience("authentication-api")
+			.setExpirationTime("5m")
+			.sign(privateKey);
+		await expect(manager.verifyAccessToken(token, { allowAnyAudience: true })).rejects.toThrow();
+	});
+});

@@ -318,6 +318,8 @@ Erros:
 | `403` | `PRODUCT_NOT_ALLOWED_FOR_APPLICATION` | Produto não habilitado para a aplicação |
 | `403` | `PRODUCT_NOT_ENABLED` | Troca de token para produto em que a organização não tem entrada `ACTIVE` |
 
+Claim `org_role`: todo token de organização (troca em `POST /auth/organizations/:orgId/token` e seus refreshes) carrega `org_role` ∈ `OWNER` | `ADMIN` | `MEMBER` | `VIEWER`, o papel do usuário no vínculo com a organização. No refresh o papel é relido do vínculo (mudança de papel vale a partir da próxima renovação, nunca é copiado do token antigo). Tokens sem organização (login comum) não têm `org_role`; verificadores devem tratar a ausência como sem permissão de escrita. Serviços como o de cobrança usam `OWNER`/`ADMIN` para autorizar compras.
+
 Tokens por produto: com `productId`, a entrada `ACTIVE` é sempre exigida, o token usa a audiência do produto e carrega `product_id`; o refresh revalida a entrada (suspensão da entrada derruba renovações). Sem `productId` (chamada legada), o token usa a audiência do produto padrão e `PRODUCT_ENTRY_ENFORCEMENT` decide: em `observe` a chamada passa e, quando a organização não tem entrada, registra o log `product_entry_would_block`; em `enforce` ela é recusada como `PRODUCT_NOT_ENABLED`.
 
 Convites: `applicationId` opcional identifica o software de origem (desconhecido → `400 AUTH_APP_URL_UNCONFIGURED`). Há no máximo um convite pendente por (organização, e-mail sem distinção de maiúsculas): outro convite retorna `409 INVITATION_ALREADY_PENDING`; um pendente expirado é revogado e substituído. A migração revogou convites pendentes duplicados já existentes, mantendo o mais recente.

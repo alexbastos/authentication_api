@@ -1,3 +1,4 @@
+import type { OrgRole } from "../../../domain/entities/role.entity.js";
 // ─── Use Case: Refresh Token ──────────────────────────────────────────────
 // Implements Refresh Token Rotation with reuse detection
 
@@ -79,6 +80,8 @@ export class RefreshTokenUseCase {
       throw new UserInactiveError();
     }
 
+    let orgRole: OrgRole | undefined;
+
     // Organization-scoped refresh tokens are valid only while the organization
     // remains active and the user remains a member.
     if (existingToken.organizationId) {
@@ -92,6 +95,8 @@ export class RefreshTokenUseCase {
         if (this.sessionRepository) await this.sessionRepository.revokeByFamily(existingToken.family);
         throw new TokenRevokedError();
       }
+
+      orgRole = membership.role;
 
       // Product-bound tokens stay valid only while the entry is ACTIVE. Fails
       // closed when the entry repository is not wired.
@@ -161,6 +166,7 @@ export class RefreshTokenUseCase {
       sid: sessionId,
       aud: existingToken.audience,
       organizationId: existingToken.organizationId ?? undefined,
+      ...(orgRole ? { orgRole } : {}),
       productId: existingToken.productId ?? undefined,
     });
 

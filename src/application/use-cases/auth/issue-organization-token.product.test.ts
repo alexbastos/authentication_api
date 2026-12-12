@@ -155,3 +155,18 @@ describe("IssueOrganizationTokenUseCase product scoping", () => {
 		expect(e.refreshRepo.create.mock.calls[0][0].productId).toBe("a");
 	});
 });
+
+describe("IssueOrganizationTokenUseCase org_role", () => {
+	it.each(["OWNER", "ADMIN", "MEMBER", "VIEWER"])(
+		"emits orgRole %s from the membership",
+		async (role) => {
+			const ctx = build();
+			ctx.entries.find.mockResolvedValue({ isActive: true });
+			ctx.orgRepo.findMember.mockResolvedValue({ userId: "u1", role });
+			await ctx.useCase.execute(input({ productId: "b" }));
+			expect(ctx.tokenManager.generateAccessToken).toHaveBeenCalledWith(
+				expect.objectContaining({ orgRole: role }),
+			);
+		},
+	);
+});

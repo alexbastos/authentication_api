@@ -237,7 +237,7 @@ export const OrganizationTokenBodySchema = Type.Object({
 }, { additionalProperties: false });
 
 export const OrganizationTokenResponseSchema = Type.Object({
-  accessToken: Type.String({ description: 'RS256 token whose audience is the requested product (productId), or the default product when productId is omitted' }),
+  accessToken: Type.String({ description: 'RS256 token whose audience is the requested product (productId), or the default product when productId is omitted. Carries org_id and org_role (OWNER | ADMIN | MEMBER | VIEWER: the caller\'s membership role in the organization, re-read from the membership on every refresh)' }),
   refreshToken: Type.String({ description: 'Rotating refresh token bound to this organization' }),
   organizationId: Type.String(),
   expiresIn: Type.Integer({ minimum: 1 }),

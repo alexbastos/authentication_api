@@ -11,7 +11,9 @@ import type {
   IdTokenPayload,
   JWKSResponse,
 } from '../../application/ports/token-manager.port.js';
-import type { Role } from '../../domain/entities/role.entity.js';
+import type { OrgRole, Role } from '../../domain/entities/role.entity.js';
+
+const ORG_ROLES: ReadonlySet<string> = new Set(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']);
 import {
   MfaTokenExpiredError,
   MfaTokenInvalidError,
@@ -79,6 +81,7 @@ export class JoseTokenManager implements ITokenManager {
     scopes?: string[];
     aud?: string;
     organizationId?: string;
+    orgRole?: OrgRole;
     productId?: string;
   }): Promise<string> {
     await this.loadKeys();
@@ -92,6 +95,7 @@ export class JoseTokenManager implements ITokenManager {
       ...(payload.scopes ? { scopes: payload.scopes } : {}),
       ...(payload.sid ? { sid: payload.sid } : {}),
       ...(payload.organizationId ? { org_id: payload.organizationId } : {}),
+      ...(payload.orgRole ? { org_role: payload.orgRole } : {}),
       ...(payload.productId ? { product_id: payload.productId } : {}),
       jti,
     })
@@ -177,6 +181,7 @@ export class JoseTokenManager implements ITokenManager {
       || (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || payload.scopes.some((scope) => typeof scope !== 'string')))
       || (payload.org_id !== undefined && typeof payload.org_id !== 'string')
       || (payload.product_id !== undefined && typeof payload.product_id !== 'string')
+      || (payload.org_role !== undefined && !ORG_ROLES.has(payload.org_role as string))
     ) {
       throw new Error('Invalid access token type');
     }
@@ -188,6 +193,7 @@ export class JoseTokenManager implements ITokenManager {
       permissions: (payload.permissions as string[]) ?? undefined,
       sid: (payload.sid as string) ?? undefined,
       organizationId: (payload.org_id as string) ?? undefined,
+      orgRole: (payload.org_role as OrgRole) ?? undefined,
       productId: (payload.product_id as string) ?? undefined,
       jti: payload.jti as string,
       iat: payload.iat as number,
