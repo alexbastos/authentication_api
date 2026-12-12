@@ -52,6 +52,15 @@ const authAppUrls = z.preprocess((value) => {
   }
 }, z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/), z.string().url()).default({}));
 
+// Returns null instead of throwing so the parsed URL (which holds the password) never reaches an error.
+function safeSslmode(databaseUrl: string): string | null {
+  try {
+    return new URL(databaseUrl).searchParams.get('sslmode');
+  } catch {
+    return null;
+  }
+}
+
 const envSchema = z.object({
   // Server
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -71,6 +80,8 @@ const envSchema = z.object({
   REDIS_PASSWORD: z.string().default(''),
   REDIS_DB: z.coerce.number().int().min(0).default(0),
   REDIS_TLS: booleanFromString.default(false),
+  // When true, Postgres and Redis connections must use TLS (e.g. RDS, ElastiCache).
+  REQUIRE_DATASTORE_TLS: booleanFromString.default(false),
 
   // JWT
   JWT_PRIVATE_KEY: optionalPem,
@@ -184,6 +195,24 @@ const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && !env.REDIS_PASSWORD) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['REDIS_PASSWORD'], message: 'Redis authentication is required in production' });
+  }
+  if (env.REQUIRE_DATASTORE_TLS) {
+    if (!env.REDIS_TLS) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['REDIS_TLS'],
+        message: 'REDIS_TLS must be true when REQUIRE_DATASTORE_TLS=true',
+      });
+    }
+    // Message never includes the URL: it carries credentials.
+    const sslmode = safeSslmode(env.DATABASE_URL);
+    if (sslmode !== 'require' && sslmode !== 'verify-ca' && sslmode !== 'verify-full') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DATABASE_URL'],
+        message: 'DATABASE_URL must use sslmode=require, verify-ca or verify-full',
+      });
+    }
   }
 });
 

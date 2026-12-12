@@ -73,3 +73,91 @@ describe("parseEnv JWT PEM variables", () => {
 		}
 	});
 });
+
+describe("parseEnv datastore TLS", () => {
+	const tlsDatabaseUrl =
+		"postgresql://user:s3cr3t@db.example.com:5432/db?sslmode=verify-full";
+
+	it("defaults to not requiring TLS", () => {
+		const result = parseEnv({ ...base, REDIS_TLS: "false" });
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.REQUIRE_DATASTORE_TLS).toBe(false);
+		}
+	});
+
+	it("REQUIRE_DATASTORE_TLS rejects REDIS_TLS=false", () => {
+		const result = parseEnv({
+			...base,
+			DATABASE_URL: tlsDatabaseUrl,
+			REDIS_TLS: "false",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues).toContainEqual({
+				path: "REDIS_TLS",
+				message: "REDIS_TLS must be true when REQUIRE_DATASTORE_TLS=true",
+			});
+		}
+	});
+
+	it("REQUIRE_DATASTORE_TLS rejects DATABASE_URL without sslmode", () => {
+		const result = parseEnv({
+			...base,
+			REDIS_TLS: "true",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues).toContainEqual({
+				path: "DATABASE_URL",
+				message:
+					"DATABASE_URL must use sslmode=require, verify-ca or verify-full",
+			});
+		}
+	});
+
+	it("REQUIRE_DATASTORE_TLS rejects sslmode=prefer", () => {
+		const result = parseEnv({
+			...base,
+			DATABASE_URL: "postgresql://user:pass@localhost:5432/db?sslmode=prefer",
+			REDIS_TLS: "true",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues.map((i) => i.path)).toContain("DATABASE_URL");
+		}
+	});
+
+	it("REQUIRE_DATASTORE_TLS accepts sslmode=verify-full with REDIS_TLS=true", () => {
+		const result = parseEnv({
+			...base,
+			DATABASE_URL: tlsDatabaseUrl,
+			REDIS_TLS: "true",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(true);
+	});
+
+	it("datastore TLS issue messages never contain the database password", () => {
+		const result = parseEnv({
+			...base,
+			DATABASE_URL: "postgresql://user:s3cr3t@localhost:5432/db?sslmode=prefer",
+			REDIS_TLS: "false",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues.length).toBeGreaterThan(0);
+			expect(JSON.stringify(result.issues)).not.toContain("s3cr3t");
+		}
+	});
+});
