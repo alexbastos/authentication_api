@@ -62,6 +62,12 @@ run "no_nat_gateway_and_public_tasks" {
     condition     = aws_scheduler_schedule.reconcile[0].target[0].ecs_parameters[0].network_configuration[0].assign_public_ip == true
     error_message = "A conciliação agendada também precisa de IP público sem NAT."
   }
+
+  # Migrações (run-task manual/script) usam estes outputs: em app_subnet_ids, sem NAT, o pull do ECR falharia.
+  assert {
+    condition     = output.task_assign_public_ip == true && length(module.billing_api) == 1
+    error_message = "Outputs para run-task: task_assign_public_ip=true no lite (cobrança ligada, com task de migração própria)."
+  }
 }
 
 # Foco de revisão 2: RDS continua privado e só aceita as tarefas do próprio serviço.
@@ -129,8 +135,8 @@ run "redis_sidecar_contract" {
   }
 
   assert {
-    condition     = local.auth_environment["REQUIRE_DATASTORE_TLS"] == "false"
-    error_message = "Sem TLS no Redis local, REQUIRE_DATASTORE_TLS precisa ser false (senão env.ts recusa subir)."
+    condition     = local.auth_environment["REQUIRE_DATASTORE_TLS"] == "true"
+    error_message = "REQUIRE_DATASTORE_TLS segue true no sidecar: env.ts isenta só o Redis em loopback e continua exigindo sslmode=require no Postgres."
   }
 
   assert {
@@ -161,6 +167,11 @@ run "destroy_is_complete" {
   assert {
     condition     = module.ecr.force_delete == true
     error_message = "ECR deve ter force_delete=true em homolog-lite."
+  }
+
+  assert {
+    condition     = aws_s3_bucket.avatars.force_destroy == true
+    error_message = "Bucket de avatares precisa de force_destroy=true em homolog-lite (objetos enviados no spike impedem o destroy)."
   }
 
   assert {

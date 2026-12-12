@@ -354,7 +354,9 @@ const envSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['REDIS_PASSWORD'], message: 'Redis authentication is required in production' });
   }
   if (env.REQUIRE_DATASTORE_TLS) {
-    if (!env.REDIS_TLS) {
+    // Loopback Redis (sidecar in the same task) never leaves the network namespace, so TLS is waived only there.
+    const redisIsLoopback = ['127.0.0.1', '::1', 'localhost'].includes(env.REDIS_HOST);
+    if (!env.REDIS_TLS && !redisIsLoopback) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['REDIS_TLS'],

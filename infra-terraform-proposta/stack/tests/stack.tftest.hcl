@@ -72,6 +72,11 @@ run "billing_disabled_creates_no_billing_resources" {
   }
 
   assert {
+    condition     = output.task_assign_public_ip == false && output.billing_migration_task_definition == null
+    error_message = "Com NAT, run-task usa sub-redes privadas sem IP público; sem cobrança não há task de migração dela."
+  }
+
+  assert {
     condition     = length(aws_secretsmanager_secret.billing) == 0
     error_message = "Segredos de cobrança não devem existir com cobrança desligada."
   }

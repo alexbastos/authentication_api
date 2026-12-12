@@ -92,6 +92,7 @@ describe("parseEnv datastore TLS", () => {
 		const result = parseEnv({
 			...base,
 			DATABASE_URL: tlsDatabaseUrl,
+			REDIS_HOST: "redis.example.com",
 			REDIS_TLS: "false",
 			REQUIRE_DATASTORE_TLS: "true",
 		});
@@ -102,6 +103,53 @@ describe("parseEnv datastore TLS", () => {
 				path: "REDIS_TLS",
 				message: "REDIS_TLS must be true when REQUIRE_DATASTORE_TLS=true",
 			});
+		}
+	});
+
+	it.each(["127.0.0.1", "::1", "localhost"])(
+		"REQUIRE_DATASTORE_TLS waives Redis TLS for loopback host %s",
+		(host) => {
+			const result = parseEnv({
+				...base,
+				DATABASE_URL: tlsDatabaseUrl,
+				REDIS_HOST: host,
+				REDIS_TLS: "false",
+				REQUIRE_DATASTORE_TLS: "true",
+			});
+
+			expect(result.success).toBe(true);
+		},
+	);
+
+	it.each(["redis.example.com", "10.0.0.5", "127.0.0.2", "localhost.evil.com"])(
+		"REQUIRE_DATASTORE_TLS still rejects REDIS_TLS=false for non-loopback host %s",
+		(host) => {
+			const result = parseEnv({
+				...base,
+				DATABASE_URL: tlsDatabaseUrl,
+				REDIS_HOST: host,
+				REDIS_TLS: "false",
+				REQUIRE_DATASTORE_TLS: "true",
+			});
+
+			expect(result.success).toBe(false);
+			if (!result.success) {
+				expect(result.issues.map((i) => i.path)).toContain("REDIS_TLS");
+			}
+		},
+	);
+
+	it("REQUIRE_DATASTORE_TLS with loopback Redis still rejects DATABASE_URL without sslmode", () => {
+		const result = parseEnv({
+			...base,
+			REDIS_HOST: "127.0.0.1",
+			REDIS_TLS: "false",
+			REQUIRE_DATASTORE_TLS: "true",
+		});
+
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues.map((i) => i.path)).toContain("DATABASE_URL");
 		}
 	});
 

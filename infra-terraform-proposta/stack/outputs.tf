@@ -22,6 +22,24 @@ output "app_subnet_ids" {
   value = module.network.app_subnet_ids
 }
 
+output "task_subnet_ids" {
+  description = "Sub-redes para run-task (migrações): privadas com NAT, públicas no perfil sem NAT."
+  value       = local.task_subnet_ids
+}
+
+output "task_assign_public_ip" {
+  description = "true sem NAT: run-task precisa de assignPublicIp=ENABLED para baixar a imagem do ECR."
+  value       = local.task_public_ip
+}
+
+output "billing_migration_task_definition" {
+  value = var.enable_billing ? module.billing_api[0].migration_task_definition_arn : null
+}
+
+output "billing_api_security_group_id" {
+  value = var.enable_billing ? aws_security_group.billing_api[0].id : null
+}
+
 output "auth_api_security_group_id" {
   value = aws_security_group.auth_api.id
 }

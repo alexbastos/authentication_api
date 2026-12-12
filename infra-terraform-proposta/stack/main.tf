@@ -25,8 +25,8 @@ locals {
   task_public_ip    = module.network.task_assign_public_ip
   capacity_strategy = var.fargate_spot ? [{ capacity_provider = "FARGATE", weight = 0, base = 0 }, { capacity_provider = "FARGATE_SPOT", weight = 1, base = 0 }] : []
 
-  # Redis sidecar: sem TLS (loopback) e senha vinda do Secrets Manager. env.ts exige REDIS_TLS=true quando
-  # REQUIRE_DATASTORE_TLS=true; por isso o sidecar também desliga REQUIRE_DATASTORE_TLS (o RDS segue com rds.force_ssl).
+  # Redis sidecar: sem TLS (loopback) e senha vinda do Secrets Manager. REQUIRE_DATASTORE_TLS continua true:
+  # env.ts isenta de TLS só o Redis em loopback (127.0.0.1/::1/localhost) e segue exigindo sslmode=require no Postgres.
   redis_sidecar = [{
     name                 = "redis"
     image                = "redis:7-alpine"
@@ -43,7 +43,7 @@ locals {
     REDIS_HOST            = local.redis_managed ? module.redis[0].primary_endpoint : "127.0.0.1"
     REDIS_PORT            = "6379"
     REDIS_TLS             = local.redis_managed ? "true" : "false"
-    REQUIRE_DATASTORE_TLS = local.redis_managed ? "true" : "false"
+    REQUIRE_DATASTORE_TLS = "true"
     EMAIL_PROVIDER        = "ses"
     AWS_REGION            = var.region
     SES_CONFIGURATION_SET = module.ses.configuration_set_name
@@ -204,6 +204,8 @@ module "ses" {
 
 resource "aws_s3_bucket" "avatars" {
   bucket = "${local.name}-avatars-${data.aws_caller_identity.current.account_id}"
+  # Sem proteção (homolog/homolog-lite), o destroy apaga os objetos; em prod o bucket só sai vazio.
+  force_destroy = !var.deletion_protection
 }
 
 resource "aws_s3_bucket_public_access_block" "avatars" {

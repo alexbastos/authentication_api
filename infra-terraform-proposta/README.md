@@ -118,8 +118,9 @@ O que os testes verificam:
    ```bash
    aws ecs run-task --cluster plataforma-homolog --launch-type FARGATE \
      --task-definition "$(terraform output -raw auth_migration_task_definition)" \
-     --network-configuration "awsvpcConfiguration={subnets=[$(terraform output -json app_subnet_ids | jq -r 'join(",")')],securityGroups=[$(terraform output -raw auth_api_security_group_id)]}"
+     --network-configuration "awsvpcConfiguration={subnets=[$(terraform output -json task_subnet_ids | jq -r 'join(",")')],securityGroups=[$(terraform output -raw auth_api_security_group_id)],assignPublicIp=$([ "$(terraform output -raw task_assign_public_ip)" = true ] && echo ENABLED || echo DISABLED)}"
    ```
+   `task_subnet_ids` são as sub-redes das tasks (privadas com NAT, públicas no homolog-lite, onde o IP público é obrigatório para baixar a imagem). A cobrança tem `billing_migration_task_definition` e `billing_api_security_group_id`.
 7. **Deploy:** nova tag → `auth_image_tag` → `terraform apply`. O circuit breaker do ECS reverte automaticamente se as tasks não ficarem saudáveis.
 
 ## Adaptações necessárias na aplicação
@@ -162,7 +163,7 @@ NAT Gateway, ALB, interface endpoints (6 × 2 AZs) e RDS/Redis `t4g.micro` são 
 | NAT Gateway + EIP (`enable_nat_gateway`) | 1 NAT | nenhum; tarefas ECS em sub-redes públicas com `assign_public_ip = true` (RDS/Redis seguem nas sub-redes de dados) |
 | Interface endpoints | ligados | desligados |
 | WAF (`enable_waf`) | ligado | desligado |
-| Redis (`redis_mode`) | ElastiCache (TLS) | sidecar `redis:7-alpine` na task da auth; `REDIS_HOST=127.0.0.1`, `REDIS_TLS=false`, `REQUIRE_DATASTORE_TLS=false`, senha em Secrets Manager |
+| Redis (`redis_mode`) | ElastiCache (TLS) | sidecar `redis:7-alpine` na task da auth; `REDIS_HOST=127.0.0.1`, `REDIS_TLS=false` (`REQUIRE_DATASTORE_TLS` segue `true`), senha em Secrets Manager |
 | Capacidade (`fargate_spot`) | FARGATE | FARGATE_SPOT peso 1 (FARGATE base 0, peso 0) |
 | Tarefas por serviço | auth 1–2, billing-api 2–4, worker 1–4 | 1 de cada |
 | Flow logs / Performance Insights | ligados | desligados |
@@ -173,9 +174,23 @@ NAT Gateway, ALB, interface endpoints (6 × 2 AZs) e RDS/Redis `t4g.micro` são 
 
 Cuidados do perfil lite:
 - **Sem NAT, IP público é obrigatório**: sem ele o pull do ECR e as chamadas ao Asaas falham e a tarefa fica em `PENDING`. Os SGs das tarefas só aceitam o ALB, então o IP público não expõe as portas da aplicação.
-- **Redis sidecar**: o `env.ts` rejeita `REDIS_TLS=false` com `REQUIRE_DATASTORE_TLS=true`, por isso o sidecar também desliga essa flag (o RDS continua com `rds.force_ssl=1`; `sslmode=require` na `DATABASE_URL` segue recomendado). Rate limit/cooldowns somem se a tarefa reiniciar. Só para homolog.
+- **Redis sidecar**: o `env.ts` aceita `REDIS_TLS=false` com `REQUIRE_DATASTORE_TLS=true` apenas quando `REDIS_HOST` é loopback (`127.0.0.1`, `::1`, `localhost`), caso do sidecar na mesma task. A flag continua ligada, então a `DATABASE_URL` precisa de `sslmode=require` também no lite. Rate limit/cooldowns somem se a tarefa reiniciar. Só para homolog.
 - **Fargate Spot** pode ser interrompido. Para forçar capacidade sob demanda: `fargate_spot = false` e `apply`, ou `aws ecs update-service --force-new-deployment --capacity-provider-strategy capacityProvider=FARGATE,weight=1,base=1`.
-- **Ordem do destroy**: com `force_delete` e sem snapshot final o `terraform destroy` não deixa custo residual, mas apaga os dados.
+- **Ordem do destroy**: com `force_delete` no ECR, `force_destroy` no bucket de avatares (ligado sempre que `deletion_protection = false`) e sem snapshot final, o `terraform destroy` não deixa custo residual, mas apaga os dados.
+- **Mesmo `environment`**: o lite usa `environment = "homolog"` (nomes e tag `Environment=homolog` iguais aos da homolog completa). Os dois não podem estar no ar ao mesmo tempo, e filtros de limpeza usam `Environment=homolog`.
+- **State separado**: `envs/homolog-lite.backend.hcl` usa a chave `homolog-lite/stack.tfstate` no mesmo bucket.
+
+Ciclo de uso (perfil AWS `plataforma` por padrão, o script recusa outra conta):
+
+```bash
+scripts/homolog-lite.sh up       # plan + confirmação + apply; recusa tfvars com valores de exemplo
+# imagens no ECR, segredos (passo 5) e CNAME api_domain -> alb_dns_name
+scripts/homolog-lite.sh migrate  # tasks de migração da auth e da cobrança, espera exit 0
+scripts/homolog-lite.sh smoke    # health auth/billing, JWKS, webhook com token inválido = 401
+scripts/homolog-lite.sh down     # destroy + lista o que ainda tem Environment=homolog
+scripts/homolog-lite.sh status   # recursos com a tag e custo do mês por serviço
+```
+
 - **Estimativa de custo** (ordem de grandeza, confirmar na AWS Pricing Calculator): o perfil elimina NAT (~US$ 33/mês + tráfego), WAF, ElastiCache, 6 interface endpoints x 2 AZs e usa Spot (~70% menos em Fargate). Restam principalmente ALB, 2 RDS `t4g.micro` e as tarefas Fargate, algo como US$ 2–3 por dia ligado (ALB ~US$ 0,54, 2 RDS ~US$ 0,8, IPv4 públicos e Fargate Spot). Derrubar ao fim do spike.
 
 ## Pendências e limites conhecidos

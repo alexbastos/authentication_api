@@ -33,6 +33,11 @@ run "env_file_plans" {
   command = plan
 
   assert {
+    condition     = aws_s3_bucket.avatars.force_destroy == !var.deletion_protection
+    error_message = "force_destroy do bucket de avatares deve ser o inverso de deletion_protection (prod nunca apaga objetos no destroy)."
+  }
+
+  assert {
     condition     = length(jsondecode(local.auth_applications_json)) == length(var.applications)
     error_message = "Toda aplicação do tfvars deve chegar a AUTH_APPLICATIONS."
   }
