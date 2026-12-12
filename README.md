@@ -33,10 +33,17 @@ Este serviço é um **Identity Broker** centralizado que:
 - ✅ Emite **seu próprio JWT** padronizado (RS256) — nenhum outro microserviço precisa saber que o Google existe
 - ✅ Fornece endpoint **JWKS público** para validação stateless por outros serviços
 - ✅ Implementa **Refresh Token Rotation** com detecção de reuso
+- ✅ Gerencia **Sessões Ativas** (listagem e revogação remota de dispositivos)
+- ✅ Registra **Histórico de Login** para auditoria de acessos
+- ✅ Permite **Vincular/Desvincular** múltiplas contas sociais a um único usuário
 - ✅ Mantém **blocklist de tokens** via Redis para logout efetivo
 - ✅ Suporta **RBAC** (Role-Based Access Control) com roles USER e ADMIN
 - ✅ Possui **Swagger UI** auto-gerado para documentação dos endpoints
 - ✅ Gerencia **Client Apps** (aplicações terceiras que usam o IdP)
+- ✅ Suporta **Organizações / Multi-tenancy** (com convites e gestão de membros)
+- ✅ **RBAC Avançado** (permissões granulares além de roles simples)
+- ✅ **Webhooks** (disparo de eventos em tempo real como `USER_CREATED`)
+- ✅ **OAuth 2.0 PKCE / OIDC** (Fluxos de Authorization Code com suporte a Consentimento e UserInfo)
 - ✅ Preparado para rodar em **AWS ECS Fargate** com Docker
 
 ### Fluxo de Autenticação
@@ -157,9 +164,7 @@ docker-compose up -d postgres redis
 ### 6. Execute as migrações do banco
 
 ```bash
-npx prisma migrate dev --name init
-# ou use o script SQL diretamente:
-# psql -U auth_user -d auth_db -f scripts/sql/001_create_tables.sql
+npm run db:migrate
 ```
 
 ### 7. Gere o Prisma Client
@@ -176,7 +181,9 @@ npm run dev
 
 ### 9. Acesse o Swagger UI
 
-Abra no navegador: **http://localhost:3000/docs**
+Em desenvolvimento, abra **http://localhost:3000/docs/authentication_api**. Em
+produção, a documentação fica desabilitada por padrão e só é publicada quando
+`ENABLE_SWAGGER=true`.
 
 ---
 
@@ -189,7 +196,10 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `PORT` | Porta do servidor | `3000` |
 | `HOST` | Host de escuta | `0.0.0.0` |
 | `NODE_ENV` | Ambiente (development/production/test) | `development` |
+| `TRUST_PROXY` | Habilita contexto encaminhado apenas pelos proxies autorizados | `false` |
+| `TRUSTED_PROXY_CIDRS` | IPs/CIDRs autorizados, separados por vírgula; obrigatório quando `TRUST_PROXY=true` | - |
 | `DATABASE_URL` | Connection string PostgreSQL | - |
+| `DATABASE_URL_DOCKER` | Connection string usada pelos containers (`postgres` como host) | - |
 | `REDIS_HOST` | Host do Redis | `localhost` |
 | `REDIS_PORT` | Porta do Redis | `6379` |
 | `JWT_PRIVATE_KEY_PATH` | Caminho da chave privada RSA | `./keys/private.pem` |
@@ -197,6 +207,7 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `JWT_ACCESS_TOKEN_EXPIRY` | TTL do access token | `15m` |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | TTL do refresh token (dias) | `7` |
 | `JWT_ISSUER` | Emissor do JWT | `authentication-api` |
+| `VETORTHOPLAN_AUDIENCE` | Audiência dos tokens clínicos emitidos após seleção de organização | `vetorthoplan-api` |
 | `GOOGLE_CLIENT_ID` | Client ID do Google OAuth | - |
 | `GOOGLE_CLIENT_SECRET` | Client Secret do Google OAuth | - |
 | `BCRYPT_SALT_ROUNDS` | Rounds do bcrypt | `12` |
@@ -216,6 +227,7 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `POST` | `/api/v1/auth/login` | Login com email/senha | ❌ |
 | `POST` | `/api/v1/auth/login/social` | Login com social provider | ❌ |
 | `POST` | `/api/v1/auth/refresh` | Renovar access token | ❌ |
+| `POST` | `/api/v1/auth/organizations/:orgId/token` | Emitir token VetOrthoPlan após validar associação ativa | ✅ Bearer |
 | `POST` | `/api/v1/auth/logout` | Logout (revogar tokens) | ✅ Bearer |
 | `POST` | `/api/v1/auth/verify-email` | Verificar e-mail com token via JSON | ❌ |
 | `GET` | `/api/v1/auth/verify-email` | Verificar e-mail clicando direto no link (Retorna HTML) | ❌ |
@@ -226,6 +238,100 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `POST` | `/api/v1/auth/validate` | Validar token (API Gateway) | ❌ |
 | `GET` | `/api/v1/auth/.well-known/jwks.json` | Chaves públicas (JWKS) | ❌ |
 
+Registro, reenvio de verificação e recuperação de senha aceitam `applicationId` opcional para escolher a origem frontend, por exemplo `vetorthoplan` ou `captagov`. Configure `AUTH_APP_URLS` como um objeto JSON com chaves de aplicação e origens permitidas. O cliente não fornece uma URL livre: uma chave ausente na allowlist recebe `400 AUTH_APP_URL_UNCONFIGURED`. Clientes existentes que omitem `applicationId` continuam usando `APP_URL`. Cada frontend deve enviar seu identificador nessas solicitações para receber links do próprio produto.
+
+### Autenticação 2FA (MFA)
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `POST` | `/api/v1/auth/mfa/setup` | Iniciar configuração do MFA | ✅ Bearer |
+| `POST` | `/api/v1/auth/mfa/verify-setup` | Confirmar e ativar MFA | ✅ Bearer |
+| `POST` | `/api/v1/auth/mfa/verify` | Validar código MFA (Passo 2 do Login) | ❌ (Usa `mfaToken`) |
+| `POST` | `/api/v1/auth/mfa/disable` | Desativar MFA | ✅ Bearer |
+| `GET`  | `/api/v1/auth/mfa/status` | Ver status atual do MFA | ✅ Bearer |
+| `POST` | `/api/v1/auth/mfa/recovery-codes/regenerate` | Gerar novos códigos de recuperação | ✅ Bearer |
+| `POST` | `/api/v1/auth/mfa/email-code` | Enviar código MFA por E-mail | ❌ (Usa `mfaToken`) |
+
+O login sempre responde `200 OK` quando as credenciais estão corretas e usa o campo `type` como discriminador:
+
+```json
+{
+  "type": "authenticated",
+  "accessToken": "jwt-access-token",
+  "refreshToken": "refresh-token",
+  "user": {
+    "id": "user-id",
+    "name": "Nome",
+    "email": "usuario@email.com",
+    "role": "USER",
+    "emailVerified": true
+  }
+}
+```
+
+```json
+{
+  "type": "mfa_required",
+  "mfaToken": "temporary-mfa-token",
+  "availableMethods": ["TOTP", "EMAIL", "RECOVERY"]
+}
+```
+
+O `mfaToken` é válido por 5 minutos, pertence a uma única tentativa, não funciona como Bearer token e é invalidado após o sucesso ou após 5 códigos inválidos. Contas TOTP podem usar `TOTP` ou `EMAIL`; contas EMAIL usam `EMAIL`; `RECOVERY` só é anunciado enquanto existirem códigos não utilizados. Para solicitar o código por e-mail durante o login, envie o `mfaToken` a `/auth/mfa/email-code`. Para desativar MFA ou regenerar códigos de uma conta EMAIL, autentique com Bearer, envie `{}` a esse endpoint e depois informe `method: "EMAIL"` na operação.
+
+O setup TOTP sempre retorna `secret` e o QR code como Data URL PNG. O setup EMAIL envia o código automaticamente. Um novo setup substitui qualquer configuração pendente. A ativação e a regeneração retornam exatamente 10 códigos de recuperação no formato `XXXXXXXX-XXXXXXXX`; eles são exibidos uma única vez e só uma nova regeneração produz outra lista.
+
+Erros MFA possuem códigos estáveis: `MFA_TOKEN_INVALID` e `MFA_TOKEN_EXPIRED` (`401`), `MFA_CODE_INVALID` (`401`), `MFA_METHOD_NOT_ALLOWED`, `MFA_NOT_ENABLED` e `MFA_SETUP_NOT_STARTED` (`400`), `MFA_ALREADY_ENABLED` (`409`), `MFA_ATTEMPTS_EXCEEDED` e `MFA_RATE_LIMITED` (`429`). O OpenAPI em `/docs/authentication_api/` contém exemplos de todas as etapas.
+
+### Contexto do cliente encaminhado pelo BFF
+
+Quando o fluxo passa por um BFF, ele deve encaminhar o IP e o User-Agent originais
+para `login`, `login/social`, `mfa/verify` e `refresh`:
+
+```http
+X-Forwarded-For: 200.160.2.3
+X-Original-User-Agent: Mozilla/5.0 ... Chrome/128.0
+```
+
+A API só utiliza esses headers quando `TRUST_PROXY=true` e o endereço do proxy que
+abriu a conexão consta em `TRUSTED_PROXY_CIDRS`. Clientes diretos não conseguem
+sobrescrever o IP ou o User-Agent persistido usando esses headers. O BFF deve
+sobrescrever — e não concatenar a partir de entrada não confiável —
+`X-Original-User-Agent`, e encaminhar a cadeia de IPs recebida apenas de sua
+infraestrutura de borda confiável.
+
+Exemplo para autorizar um único IP de saída do BFF:
+
+```dotenv
+TRUST_PROXY=true
+TRUSTED_PROXY_CIDRS=203.0.113.10/32
+```
+
+Para uma **HTTP API do AWS API Gateway**, inclua todos os CIDRs de saída do
+serviço na região da integração, e não apenas o IP observado em uma única
+requisição. Esses endereços podem mudar. A aplicação também converte o header
+RFC 7239 `Forwarded`, emitido por HTTP APIs, para a cadeia utilizada pelo
+Fastify. Se `TRUST_PROXY=false`, o endereço do Gateway continuará sendo salvo.
+
+Exemplo com o data source do provider AWS no Terraform:
+
+```hcl
+data "aws_ip_ranges" "api_gateway" {
+  regions  = [var.aws_region]
+  services = ["api_gateway"]
+}
+```
+
+```dotenv
+TRUST_PROXY=true
+TRUSTED_PROXY_CIDRS=<cidr_blocks e ipv6_cidr_blocks separados por vírgula>
+```
+
+Em produção, restrinja também o acesso direto ao origin (por exemplo, usando
+uma integração privada com VPC Link). Uma allowlist de faixas públicas da AWS
+identifica a infraestrutura do serviço, mas não identifica exclusivamente a sua
+API Gateway.
+
 ### Users (CRUD)
 
 | Método | Endpoint | Descrição | Auth |
@@ -235,6 +341,22 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `GET` | `/api/v1/users/:id` | Buscar usuário por ID | ✅ Bearer |
 | `PUT` | `/api/v1/users/:id` | Atualizar usuário | ✅ Bearer |
 | `DELETE` | `/api/v1/users/:id` | Desativar usuário (soft delete) | ✅ Bearer |
+| `POST` | `/api/v1/users/me/avatar` | Upload de avatar (multipart, PNG/JPEG, até 5 MB) | ✅ Bearer |
+| `DELETE` | `/api/v1/users/me/avatar` | Remover avatar do perfil | ✅ Bearer |
+
+O upload usa `multipart/form-data` com o campo obrigatório `avatar`. A URL retornada é pré-assinada e válida por 7 dias; um novo `GET /api/v1/users/me` gera uma URL renovada para avatares armazenados internamente. A remoção é idempotente e retorna `200` mesmo quando não há avatar. O avatar não pode ser alterado pelo `PUT /api/v1/users/:id`.
+
+### Controle de Sessão e Segurança
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `GET` | `/api/v1/users/me/sessions` | Listar sessões (dispositivos) ativas | ✅ Bearer |
+| `DELETE` | `/api/v1/users/me/sessions/:id` | Revogar (deslogar) sessão específica | ✅ Bearer |
+| `GET` | `/api/v1/users/me/login-history` | Histórico de tentativas de login | ✅ Bearer |
+| `POST` | `/api/v1/users/me/social` | Vincular nova conta social | ✅ Bearer |
+| `DELETE` | `/api/v1/users/me/social/:provider` | Desvincular conta social | ✅ Bearer |
+
+Cada login bem-sucedido cria uma sessão independente para o dispositivo/aplicação. Sessões simultâneas são suportadas; um novo login não revoga os demais. A revogação pode ser feita individualmente pelo endpoint de sessões. Isso preserva sessões do CaptaGov quando o mesmo usuário entra no VetOrthoPlan e permite que uma identidade mantenha vínculos em várias organizações. A escolha de organização permanece no fluxo de emissão do token clínico e não altera os vínculos da conta.
 
 ### Client Apps
 
@@ -243,12 +365,54 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `POST` | `/api/v1/client-apps` | Registrar app cliente | ✅ Admin |
 | `GET` | `/api/v1/client-apps` | Listar apps clientes | ✅ Admin |
 
+### Organizações (Multi-tenancy)
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `POST` | `/api/v1/organizations` | Criar organização | ✅ Bearer |
+| `GET` | `/api/v1/organizations` | Listar minhas organizações | ✅ Bearer |
+| `GET` | `/api/v1/organizations/:orgId` | Buscar organização por ID | ✅ Membro |
+| `PUT` | `/api/v1/organizations/:orgId` | Atualizar organização | ✅ Owner/Admin |
+| `GET` | `/api/v1/organizations/:orgId/members` | Listar membros da organização | ✅ Membro |
+| `POST` | `/api/v1/organizations/:orgId/invitations` | Convidar usuário | ✅ Owner/Admin |
+| `POST` | `/api/v1/organizations/invitations/accept` | Aceitar convite via token | ✅ Bearer |
+| `DELETE` | `/api/v1/organizations/:orgId/members/:userId` | Remover membro | ✅ Owner/Admin |
+| `PUT` | `/api/v1/organizations/:orgId/members/:userId/role`| Alterar role do membro | ✅ Owner |
+
+### RBAC (Role-Based Access Control) Avançado
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `GET` | `/api/v1/rbac/permissions` | Listar permissões disponíveis no sistema | ✅ Admin |
+| `POST` | `/api/v1/rbac/roles` | Criar nova Custom Role com permissões | ✅ Admin |
+| `GET` | `/api/v1/rbac/roles` | Listar Custom Roles | ✅ Admin |
+| `POST` | `/api/v1/rbac/users/:userId/roles` | Atribuir Role a um Usuário | ✅ Admin |
+| `DELETE` | `/api/v1/rbac/users/:userId/roles/:roleId` | Revogar Role de um Usuário | ✅ Admin |
+
+### Webhooks
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `POST` | `/api/v1/webhooks` | Registrar novo Webhook Endpoint | ✅ Admin |
+| `GET` | `/api/v1/webhooks` | Listar Webhooks Ativos | ✅ Admin |
+| `PUT` | `/api/v1/webhooks/:id` | Atualizar Webhook (URL, secret, events) | ✅ Admin |
+| `DELETE` | `/api/v1/webhooks/:id` | Desativar Webhook | ✅ Admin |
+
+### OAuth 2.0 PKCE / OIDC
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `GET` | `/oauth/authorize` | Authorization Endpoint (Geração de Code) | ✅ sessão Bearer interna |
+| `POST` | `/oauth/consent` | Salvar Consentimento de Scopes | ✅ sessão Bearer interna |
+| `POST` | `/oauth/token` | Token Endpoint (Troca de Code por JWT) | ❌ (Client Auth) |
+| `GET/POST`| `/oauth/userinfo` | OIDC UserInfo Endpoint | ✅ access token OAuth |
+
 ### Outros
 
 | Método | Endpoint | Descrição |
 |:---|:---|:---|
-| `GET` | `/health` | Health check |
-| `GET` | `/docs` | Swagger UI |
+| `GET` | `/health/authentication_api` | Readiness de PostgreSQL e Redis |
+| `GET` | `/docs/authentication_api` | Swagger UI (desabilitado por padrão em produção) |
 
 ---
 
@@ -300,8 +464,9 @@ Para adicionar um novo provedor (ex: Apple):
 
 - **Algoritmo**: RS256 (assimétrico)
 - **TTL**: 15 minutos (configurável)
-- **Conteúdo**: `sub` (userId), `email`, `role`, `jti` (unique ID), `iat`, `exp`, `iss`
+- **Conteúdo**: `sub` (userId), `email`, `role`, `jti` (unique ID), `iat`, `exp`, `iss`; tokens do VetOrthoPlan também incluem `org_id` e usam `aud=vetorthoplan-api`
 - **Verificação**: Outros serviços verificam usando a chave pública via JWKS endpoint
+- **Token clínico**: após login, o cliente chama `/api/v1/auth/organizations/:orgId/token`; o serviço confirma organização ativa e associação do usuário e emite `aud=vetorthoplan-api` com `org_id`. O refresh mantém esses dois valores e revalida a associação.
 
 ### Refresh Token
 
@@ -377,41 +542,25 @@ No AWS API Gateway, configure um **Lambda Authorizer** que:
 
 ## 🗄 Banco de Dados
 
-### Scripts SQL
+### Migrações Prisma
 
-Os scripts de criação de tabelas estão em `scripts/sql/`:
-
-| Arquivo | Descrição |
-|:---|:---|
-| `001_create_tables.sql` | Criação de todas as tabelas, índices e triggers |
-| `002_seed_data.sql` | Dados iniciais (admin + client app de dev) |
-| `003_cleanup_expired_tokens.sql` | Limpeza de tokens expirados (cron job) |
-
-### Executar scripts SQL manualmente
-
-```bash
-# Criar tabelas
-psql -U auth_user -d auth_db -f scripts/sql/001_create_tables.sql
-
-# Popular com dados iniciais
-psql -U auth_user -d auth_db -f scripts/sql/002_seed_data.sql
-
-# Limpar tokens expirados (rodar periodicamente)
-psql -U auth_user -d auth_db -f scripts/sql/003_cleanup_expired_tokens.sql
-```
-
-### Usar Prisma Migrations (recomendado)
+As migrações versionadas em `prisma/migrations/` são a fonte de verdade do
+schema e devem ser aplicadas em todos os ambientes:
 
 ```bash
 # Criar e aplicar migration
-npx prisma migrate dev --name init
+npm run db:migrate
 
 # Aplicar migrations em produção
-npx prisma migrate deploy
+npm run db:migrate:prod
 
 # Visualizar banco no Prisma Studio
 npx prisma studio
 ```
+
+Os arquivos em `scripts/sql/` são legados e não devem ser usados para criar um
+banco novo. Em particular, o seed histórico contém somente credenciais de
+desenvolvimento e não é executado pelo Compose.
 
 ### Modelo de Dados
 
@@ -423,22 +572,25 @@ npx prisma studio
 │ name         │  │  │ user_id     FK  │     │ token         │
 │ email    UQ  │  │  │ provider        │     │ user_id   FK  │──┐
 │ password_hash│  │  │ provider_acct_id│     │ family        │  │
-│ role         │  │  └─────────────────┘     │ expires_at    │  │
-│ status       │  │                          │ revoked_at    │  │
-│ created_at   │  │                          └───────────────┘  │
-│ updated_at   │  │                                             │
-└──────────────┘  │  ┌───────────────┐                          │
-                  │  │  client_apps  │                          │
-                  │  ├───────────────┤                          │
-                  └──│ id        PK  │                          │
-                     │ name          │                          │
-                     │ client_id  UQ │                          │
-                     │ client_secret │                          │
-                     │ redirect_urls │                          │
-                     │ is_active     │                          │
-                     └───────────────┘                          │
-                                                                │
-                        users.id ◄──────────────────────────────┘
+│ role         │  │  └─────────────────┘     │ user_agent    │  │
+│ status       │  │                          │ ip_address    │  │
+│ created_at   │  │                          │ device_name   │  │
+│ updated_at   │  │  ┌───────────────┐       │ expires_at    │  │
+└──────────────┘  │  │  client_apps  │       │ revoked_at    │  │
+                  │  ├───────────────┤       └───────────────┘  │
+                  ├──│ id        PK  │                          │
+                  │  │ name          │                          │
+                  │  │ client_id  UQ │       ┌───────────────┐  │
+                  │  │ client_secret │       │ login_history │  │
+                  │  │ redirect_urls │       ├───────────────┤  │
+                  │  │ is_active     │       │ id        PK  │  │
+                  │  └───────────────┘       │ user_id   FK  │──┘
+                  │                          │ status        │
+                  │                          │ method        │
+                  │                          │ ip_address    │
+                  │                          │ device_name   │
+                  └──────────────────────────│ fail_reason   │
+                                             └───────────────┘
 ```
 
 ---
@@ -450,6 +602,9 @@ npx prisma studio
 ```bash
 # Subir tudo (app + postgres + redis)
 docker-compose up -d
+
+# O serviço migrate aplica prisma/migrations antes de liberar a API
+docker-compose logs migrate
 
 # Subir apenas banco e redis (para dev local)
 docker-compose up -d postgres redis
@@ -482,7 +637,7 @@ docker build -t authentication-api -f docker/Dockerfile .
    - Memory: 512 MB ou 1024 MB
    - Port Mapping: 3000
    - Environment variables via AWS Secrets Manager
-   - Health check: `GET /health`
+   - Health check: `GET /health/authentication_api`
 
 3. **Infraestrutura AWS recomendada:**
    - **Amazon RDS** PostgreSQL 15 (Multi-AZ para produção)
@@ -551,9 +706,12 @@ authentication_api/
 │   │   │   │   ├── update-user.use-case.ts
 │   │   │   │   ├── delete-user.use-case.ts
 │   │   │   │   └── list-users.use-case.ts
-│   │   │   └── client-app/              # Apps Clientes
-│   │   │       ├── register-client-app.use-case.ts
-│   │   │       └── list-client-apps.use-case.ts
+│   │   │   ├── client-app/              # Apps Clientes
+│   │   │   │   ├── register-client-app.use-case.ts
+│   │   │   │   └── list-client-apps.use-case.ts
+│   │   │   ├── rbac/                    # RBAC Avançado
+│   │   │   ├── webhook/                 # Disparo de Webhooks
+│   │   │   └── oauth/                   # OAuth PKCE / OIDC
 │   │   └── ports/                       # Interfaces para infraestrutura
 │   │       ├── hasher.port.ts           # IHasher
 │   │       ├── token-manager.port.ts    # ITokenManager
@@ -566,11 +724,17 @@ authentication_api/
 │   │       ├── controllers/             # Recebem HTTP, chamam Use Cases
 │   │       │   ├── auth.controller.ts
 │   │       │   ├── user.controller.ts
-│   │       │   └── client-app.controller.ts
+│   │       │   ├── client-app.controller.ts
+│   │       │   ├── rbac.controller.ts
+│   │       │   ├── webhook.controller.ts
+│   │       │   └── oauth.controller.ts
 │   │       ├── routes/                  # Definição de endpoints + schemas
 │   │       │   ├── auth.routes.ts
 │   │       │   ├── user.routes.ts
-│   │       │   └── client-app.routes.ts
+│   │       │   ├── client-app.routes.ts
+│   │       │   ├── rbac.routes.ts
+│   │       │   ├── webhook.routes.ts
+│   │       │   └── oauth.routes.ts
 │   │       ├── schemas/                 # TypeBox (validação + Swagger)
 │   │       │   ├── auth.schema.ts
 │   │       │   ├── user.schema.ts

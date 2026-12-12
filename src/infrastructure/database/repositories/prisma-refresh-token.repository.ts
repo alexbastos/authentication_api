@@ -14,6 +14,11 @@ export class PrismaRefreshTokenRepository implements IRefreshTokenRepository {
         token: refreshToken.token,
         userId: refreshToken.userId,
         family: refreshToken.family,
+        audience: refreshToken.audience,
+        organizationId: refreshToken.organizationId,
+        userAgent: refreshToken.userAgent,
+        ipAddress: refreshToken.ipAddress,
+        deviceName: refreshToken.deviceName,
         expiresAt: refreshToken.expiresAt,
         revokedAt: refreshToken.revokedAt,
       },
@@ -31,9 +36,39 @@ export class PrismaRefreshTokenRepository implements IRefreshTokenRepository {
     return this.toDomain(record);
   }
 
+  async findById(id: string): Promise<RefreshToken | null> {
+    const record = await this.prisma.refreshToken.findUnique({
+      where: { id },
+    });
+
+    if (!record) return null;
+    return this.toDomain(record);
+  }
+
+  async findActiveByUserId(userId: string): Promise<RefreshToken[]> {
+    const now = new Date();
+    const records = await this.prisma.refreshToken.findMany({
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return records.map((r) => this.toDomain(r));
+  }
+
   async revokeByToken(token: string): Promise<void> {
-    await this.prisma.refreshToken.update({
+    await this.prisma.refreshToken.updateMany({
       where: { token },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async revokeById(id: string): Promise<void> {
+    await this.prisma.refreshToken.update({
+      where: { id },
       data: { revokedAt: new Date() },
     });
   }
@@ -52,6 +87,38 @@ export class PrismaRefreshTokenRepository implements IRefreshTokenRepository {
     });
   }
 
+  async rotate(currentTokenId: string, replacement: RefreshToken): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const consumed = await tx.refreshToken.updateMany({
+        where: {
+          id: currentTokenId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: { revokedAt: new Date() },
+      });
+
+      if (consumed.count !== 1) return false;
+
+      await tx.refreshToken.create({
+        data: {
+          id: replacement.id,
+          token: replacement.token,
+          userId: replacement.userId,
+          family: replacement.family,
+          audience: replacement.audience,
+          organizationId: replacement.organizationId,
+          userAgent: replacement.userAgent,
+          ipAddress: replacement.ipAddress,
+          deviceName: replacement.deviceName,
+          expiresAt: replacement.expiresAt,
+          revokedAt: replacement.revokedAt,
+        },
+      });
+      return true;
+    });
+  }
+
   async deleteExpired(): Promise<number> {
     const result = await this.prisma.refreshToken.deleteMany({
       where: { expiresAt: { lt: new Date() } },
@@ -65,6 +132,11 @@ export class PrismaRefreshTokenRepository implements IRefreshTokenRepository {
       token: record.token,
       userId: record.userId,
       family: record.family,
+      audience: record.audience ?? 'authentication-api',
+      organizationId: record.organizationId ?? null,
+      userAgent: record.userAgent ?? null,
+      ipAddress: record.ipAddress ?? null,
+      deviceName: record.deviceName ?? null,
       expiresAt: record.expiresAt,
       createdAt: record.createdAt,
       revokedAt: record.revokedAt,

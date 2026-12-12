@@ -3,11 +3,15 @@
 import crypto from 'node:crypto';
 import type { IUserRepository } from '../../../domain/repositories/user.repository.js';
 import type { IVerificationTokenRepository } from '../../../domain/repositories/verification-token.repository.js';
+import type { IAccountSecurityRepository } from '../../ports/account-security.port.js';
 import { VerificationTokenType } from '../../../domain/entities/role.entity.js';
 import {
   InvalidVerificationTokenError,
   ExpiredVerificationTokenError,
+  UserNotFoundError,
 } from '../../../domain/errors/domain-errors.js';
+import { WebhookEvent } from '../../../domain/entities/webhook.entity.js';
+import type { DispatchEventUseCase } from '../webhook/dispatch-event.use-case.js';
 
 export interface VerifyEmailInput {
   token: string;
@@ -21,6 +25,8 @@ export class VerifyEmailUseCase {
   constructor(
     private readonly userRepository: IUserRepository,
     private readonly verificationTokenRepository: IVerificationTokenRepository,
+    private readonly accountSecurityRepository: IAccountSecurityRepository,
+    private readonly dispatchEventUC?: DispatchEventUseCase,
   ) {}
 
   async execute(input: VerifyEmailInput): Promise<VerifyEmailOutput> {
@@ -39,15 +45,26 @@ export class VerifyEmailUseCase {
       throw new ExpiredVerificationTokenError();
     }
 
-    // Mark token as used
-    await this.verificationTokenRepository.markAsUsed(verificationToken.id);
-
-    // Verify user email
     const user = await this.userRepository.findById(verificationToken.userId);
     if (!user) throw new InvalidVerificationTokenError();
 
-    user.verifyEmail();
-    await this.userRepository.update(user);
+    if (!(await this.accountSecurityRepository.verifyEmailWithToken(
+      verificationToken.id,
+      user.id,
+    ))) {
+      throw new InvalidVerificationTokenError();
+    }
+
+    if (this.dispatchEventUC) {
+      this.dispatchEventUC.execute({
+        event: WebhookEvent.USER_EMAIL_VERIFIED,
+        payload: {
+          userId: user.id,
+          email: user.email,
+          timestamp: new Date().toISOString(),
+        },
+      }).catch(() => undefined);
+    }
 
     return { message: 'Email verified successfully.' };
   }

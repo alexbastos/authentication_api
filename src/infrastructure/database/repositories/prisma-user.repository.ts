@@ -58,6 +58,17 @@ export class PrismaUserRepository implements IUserRepository {
         emailVerified: data.emailVerified,
         role: data.role as any,
         status: data.status as any,
+        avatarUrl: data.avatarUrl,
+        phone: data.phone,
+        birthDate: data.birthDate,
+        bio: data.bio,
+        locale: data.locale,
+        timezone: data.timezone,
+        addressStreet: data.address?.street,
+        addressCity: data.address?.city,
+        addressState: data.address?.state,
+        addressZipCode: data.address?.zipCode,
+        addressCountry: data.address?.country,
         socialAccounts: {
           create: data.socialAccounts.map((sa) => ({
             provider: sa.provider,
@@ -82,6 +93,17 @@ export class PrismaUserRepository implements IUserRepository {
         emailVerified: data.emailVerified,
         role: data.role as any,
         status: data.status as any,
+        avatarUrl: data.avatarUrl,
+        phone: data.phone,
+        birthDate: data.birthDate,
+        bio: data.bio,
+        locale: data.locale,
+        timezone: data.timezone,
+        addressStreet: data.address?.street,
+        addressCity: data.address?.city,
+        addressState: data.address?.state,
+        addressZipCode: data.address?.zipCode,
+        addressCountry: data.address?.country,
       },
       include: { socialAccounts: true },
     });
@@ -135,6 +157,15 @@ export class PrismaUserRepository implements IUserRepository {
     });
   }
 
+  async removeSocialAccount(userId: string, provider: SocialProvider): Promise<void> {
+    await this.prisma.socialAccount.deleteMany({
+      where: {
+        userId,
+        provider,
+      },
+    });
+  }
+
   private toDomain(record: any): User {
     return new User({
       id: record.id,
@@ -150,6 +181,19 @@ export class PrismaUserRepository implements IUserRepository {
       })),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+      avatarUrl: record.avatarUrl ?? null,
+      phone: record.phone ?? null,
+      birthDate: record.birthDate ?? null,
+      bio: record.bio ?? null,
+      locale: record.locale ?? null,
+      timezone: record.timezone ?? null,
+      address: {
+        street: record.addressStreet ?? null,
+        city: record.addressCity ?? null,
+        state: record.addressState ?? null,
+        zipCode: record.addressZipCode ?? null,
+        country: record.addressCountry ?? null,
+      },
     });
   }
 }

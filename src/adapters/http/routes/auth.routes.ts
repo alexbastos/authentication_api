@@ -4,13 +4,15 @@ import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { AuthController } from '../controllers/auth.controller.js';
 import {
   LoginBodySchema,
-  TokenResponseSchema,
+  LoginResponseSchema,
   RegisterBodySchema,
   RegisterResponseSchema,
   SocialLoginBodySchema,
   SocialLoginResponseSchema,
   RefreshTokenBodySchema,
   RefreshTokenResponseSchema,
+  OrganizationTokenParamsSchema,
+  OrganizationTokenResponseSchema,
   LogoutBodySchema,
   ValidateTokenBodySchema,
   ValidateTokenResponseSchema,
@@ -22,6 +24,7 @@ import {
   ResetPasswordBodySchema,
   ChangePasswordBodySchema,
   ResendVerificationBodySchema,
+  ForwardedClientContextHeadersSchema,
 } from '../schemas/auth.schema.js';
 
 export function registerAuthRoutes(
@@ -34,7 +37,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth'],
       summary: 'Register a new user',
-      description: 'Creates a new user account with email and password. Validates password complexity. Sends a verification email automatically.',
+      description: 'Creates a new user account with email and password. Validates password complexity. Sends a verification email automatically. Optional applicationId selects a configured, allowlisted frontend URL; when omitted, APP_URL preserves the legacy default.',
       body: RegisterBodySchema,
       response: {
         201: RegisterResponseSchema,
@@ -50,10 +53,11 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth'],
       summary: 'Login with email and password',
-      description: 'Authenticates user credentials and returns JWT access token + refresh token. Requires email verification. Includes brute force protection (5 attempts / 15 min).',
+      description: 'Authenticates the credentials. Returns type=authenticated with final session tokens when MFA is not required, or type=mfa_required with a single-use 5-minute mfaToken and the methods accepted for that attempt. TOTP accounts may use TOTP or EMAIL; EMAIL accounts may use EMAIL. RECOVERY is included only while unused recovery codes remain. The MFA challenge uses HTTP 200 and never includes access or refresh tokens. Requires email verification and includes brute-force protection (5 attempts / 15 min).',
+      headers: ForwardedClientContextHeadersSchema,
       body: LoginBodySchema,
       response: {
-        200: TokenResponseSchema,
+        200: LoginResponseSchema,
         401: ErrorResponseSchema,
         403: ErrorResponseSchema,
         429: ErrorResponseSchema,
@@ -67,11 +71,14 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Social Login'],
       summary: 'Login with social provider (Google, Apple, etc.)',
-      description: 'Validates the social provider token, finds or creates the user, and returns internal JWT tokens. The social token is discarded after validation.',
+      description: 'Validates the social provider token and returns either a completed session or the same MFA challenge used by password login. No session token is issued before MFA succeeds.',
+      headers: ForwardedClientContextHeadersSchema,
       body: SocialLoginBodySchema,
       response: {
         200: SocialLoginResponseSchema,
         400: ErrorResponseSchema,
+        401: ErrorResponseSchema,
+        403: ErrorResponseSchema,
       },
     },
     handler: controller.socialLogin.bind(controller),
@@ -103,10 +110,12 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Email Verification'],
       summary: 'Resend verification email',
-      description: 'Resends the verification email to the given address. Always returns success to prevent user enumeration.\n\n**Security Protections:**\n- Rate Limited to 3 requests per 15 minutes per IP.\n- Cooldown mechanism: will silently ignore requests if the last token was generated less than 2 minutes ago.',
+      description: 'Resends the verification email to the given address. Optional applicationId selects a configured frontend URL. Always returns success to prevent user enumeration.\n\n**Security Protections:**\n- Rate Limited to 3 requests per 15 minutes per IP.\n- Cooldown mechanism: will silently ignore requests if the last token was generated less than 2 minutes ago.',
       body: ResendVerificationBodySchema,
       response: {
         200: MessageResponseSchema,
+        400: ErrorResponseSchema,
+        429: ErrorResponseSchema,
       },
     },
     handler: controller.resendVerification.bind(controller),
@@ -114,13 +123,21 @@ export function registerAuthRoutes(
 
   // ─── POST /authentication_api/api/v1/auth/forgot-password ──────────────────────────────
   app.post('/authentication_api/api/v1/auth/forgot-password', {
+    config: {
+      rateLimit: {
+        max: 3,
+        timeWindow: '15 minutes',
+      },
+    },
     schema: {
       tags: ['Auth', 'Password Recovery'],
       summary: 'Request password reset',
-      description: 'Sends a password reset email to the given address. Always returns success to prevent user enumeration. Token expires in 1 hour.',
+      description: 'Sends a password reset email to the given address. Optional applicationId selects a configured frontend URL. Always returns success to prevent user enumeration. Token expires in 1 hour. Limited to 3 requests per 15 minutes per network identity.',
       body: ForgotPasswordBodySchema,
       response: {
         200: MessageResponseSchema,
+        400: ErrorResponseSchema,
+        429: ErrorResponseSchema,
       },
     },
     handler: controller.forgotPassword.bind(controller),
@@ -167,6 +184,7 @@ export function registerAuthRoutes(
       tags: ['Auth'],
       summary: 'Refresh access token',
       description: 'Exchanges a valid refresh token for a new access token + refresh token pair. Implements token rotation: the old refresh token is invalidated.',
+      headers: ForwardedClientContextHeadersSchema,
       body: RefreshTokenBodySchema,
       response: {
         200: RefreshTokenResponseSchema,
@@ -176,12 +194,38 @@ export function registerAuthRoutes(
     handler: controller.refresh.bind(controller),
   });
 
+  // ─── POST /authentication_api/api/v1/auth/organizations/:orgId/token ───
+  app.post<{ Params: { orgId: string } }>('/authentication_api/api/v1/auth/organizations/:orgId/token', {
+    preHandler: authMiddleware,
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 minute',
+      },
+    },
+    schema: {
+      tags: ['Auth', 'Organizations'],
+      summary: 'Issue a VetOrthoPlan access token for an organization',
+      description: 'Requires a valid authentication-api access token. Verifies active organization membership and returns an RS256 access token for the VetOrthoPlan audience, with org_id and a separate refresh-token session.',
+      params: OrganizationTokenParamsSchema,
+      response: {
+        200: OrganizationTokenResponseSchema,
+        401: ErrorResponseSchema,
+        403: ErrorResponseSchema,
+        404: ErrorResponseSchema,
+        429: ErrorResponseSchema,
+      },
+      security: [{ bearerAuth: [] }],
+    },
+    handler: controller.issueOrganizationToken.bind(controller),
+  });
+
   // ─── POST /authentication_api/api/v1/auth/logout ───────────────────────────────────────
   app.post('/authentication_api/api/v1/auth/logout', {
     schema: {
       tags: ['Auth'],
       summary: 'Logout (revoke tokens)',
-      description: 'Adds the access token JTI to the Redis blocklist and revokes the refresh token. Requires Bearer token in Authorization header.',
+      description: 'Revokes the authenticated logical session, its complete refresh-token family, and the access-token JTI. Requires a valid internal Bearer token in Authorization.',
       body: LogoutBodySchema,
       response: {
         204: { type: 'null', description: 'Successfully logged out' },

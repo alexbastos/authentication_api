@@ -8,7 +8,10 @@ export const RegisterClientAppBodySchema = Type.Object({
     minItems: 1,
     description: 'Allowed redirect URLs',
   }),
-});
+  grantTypes: Type.Optional(Type.Array(Type.Literal('authorization_code'), { description: 'Supported OAuth grant type' })),
+  scopes: Type.Optional(Type.Array(Type.String(), { description: 'Allowed OAuth scopes' })),
+  tokenEndpointAuth: Type.Optional(Type.String({ enum: ['client_secret_basic', 'client_secret_post', 'none'] })),
+}, { additionalProperties: false });
 export type RegisterClientAppBody = Static<typeof RegisterClientAppBodySchema>;
 
 export const ClientAppResponseSchema = Type.Object({
@@ -18,6 +21,9 @@ export const ClientAppResponseSchema = Type.Object({
   clientSecret: Type.Optional(Type.String({ description: 'Only returned at creation time' })),
   redirectUrls: Type.Array(Type.String()),
   isActive: Type.Boolean(),
+  grantTypes: Type.Array(Type.String()),
+  scopes: Type.Array(Type.String()),
+  tokenEndpointAuth: Type.String(),
   createdAt: Type.String({ format: 'date-time' }),
 });
 
@@ -27,5 +33,8 @@ export const ClientAppListResponseSchema = Type.Array(Type.Object({
   clientId: Type.String(),
   redirectUrls: Type.Array(Type.String()),
   isActive: Type.Boolean(),
+  grantTypes: Type.Array(Type.String()),
+  scopes: Type.Array(Type.String()),
+  tokenEndpointAuth: Type.String(),
   createdAt: Type.String({ format: 'date-time' }),
 }));

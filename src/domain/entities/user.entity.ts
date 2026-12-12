@@ -1,7 +1,7 @@
 // ─── Enterprise Business Rules ────────────────────────────────────────────
 // Pure domain entity — no external dependencies
 
-import { Role, UserStatus, SocialProvider } from './role.entity.js';
+import { Role, UserStatus, SocialProvider, MfaMethod } from './role.entity.js';
 
 /**
  * Value Object representing a social login provider link
@@ -10,6 +10,34 @@ export interface ProviderInfo {
   provider: SocialProvider;
   providerAccountId: string;
 }
+
+/**
+ * Value Object representing a user's physical address
+ */
+export interface UserAddress {
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipCode: string | null;
+  country: string | null;
+}
+
+/**
+ * Value Object representing extended profile fields
+ */
+export interface UserProfile {
+  avatarUrl: string | null;
+  phone: string | null;
+  birthDate: Date | null;
+  bio: string | null;
+  locale: string | null;
+  timezone: string | null;
+  address: UserAddress;
+}
+
+export type UserProfileUpdate = Omit<Partial<UserProfile>, 'address'> & {
+  address?: Partial<UserAddress>;
+};
 
 export interface UserProps {
   id: string;
@@ -22,6 +50,17 @@ export interface UserProps {
   socialAccounts: ProviderInfo[];
   createdAt: Date;
   updatedAt: Date;
+  // MFA
+  mfaEnabled?: boolean;
+  mfaMethod?: MfaMethod | null;
+  // Profile
+  avatarUrl?: string | null;
+  phone?: string | null;
+  birthDate?: Date | null;
+  bio?: string | null;
+  locale?: string | null;
+  timezone?: string | null;
+  address?: UserAddress;
 }
 
 export class User {
@@ -35,11 +74,22 @@ export class User {
   private _socialAccounts: ProviderInfo[];
   readonly createdAt: Date;
   private _updatedAt: Date;
+  // MFA
+  private _mfaEnabled: boolean;
+  private _mfaMethod: MfaMethod | null;
+  // Profile
+  private _avatarUrl: string | null;
+  private _phone: string | null;
+  private _birthDate: Date | null;
+  private _bio: string | null;
+  private _locale: string | null;
+  private _timezone: string | null;
+  private _address: UserAddress;
 
   constructor(props: UserProps) {
     this.id = props.id;
     this._name = props.name;
-    this._email = props.email;
+    this._email = props.email.toLowerCase().trim();
     this._passwordHash = props.passwordHash;
     this._emailVerified = props.emailVerified;
     this._role = props.role;
@@ -47,6 +97,17 @@ export class User {
     this._socialAccounts = props.socialAccounts;
     this.createdAt = props.createdAt;
     this._updatedAt = props.updatedAt;
+    // MFA
+    this._mfaEnabled = props.mfaEnabled ?? false;
+    this._mfaMethod = props.mfaMethod ?? null;
+    // Profile
+    this._avatarUrl = props.avatarUrl ?? null;
+    this._phone = props.phone ?? null;
+    this._birthDate = props.birthDate ?? null;
+    this._bio = props.bio ?? null;
+    this._locale = props.locale ?? null;
+    this._timezone = props.timezone ?? null;
+    this._address = props.address ?? { street: null, city: null, state: null, zipCode: null, country: null };
   }
 
   // ─── Getters ──────────────────────────────────────────────────────────
@@ -83,6 +144,26 @@ export class User {
     return this._updatedAt;
   }
 
+  get mfaEnabled(): boolean {
+    return this._mfaEnabled;
+  }
+
+  get mfaMethod(): MfaMethod | null {
+    return this._mfaMethod;
+  }
+
+  get profile(): UserProfile {
+    return {
+      avatarUrl: this._avatarUrl,
+      phone: this._phone,
+      birthDate: this._birthDate,
+      bio: this._bio,
+      locale: this._locale,
+      timezone: this._timezone,
+      address: { ...this._address },
+    };
+  }
+
   // ─── Domain Methods ───────────────────────────────────────────────────
 
   get isActive(): boolean {
@@ -109,7 +190,8 @@ export class User {
   }
 
   updateEmail(email: string): void {
-    this._email = email;
+    this._email = email.toLowerCase().trim();
+    this._emailVerified = false;
     this.touch();
   }
 
@@ -125,6 +207,37 @@ export class User {
 
   updateRole(role: Role): void {
     this._role = role;
+    this.touch();
+  }
+
+  enableMfa(method: MfaMethod): void {
+    this._mfaEnabled = true;
+    this._mfaMethod = method;
+    this.touch();
+  }
+
+  disableMfa(): void {
+    this._mfaEnabled = false;
+    this._mfaMethod = null;
+    this.touch();
+  }
+
+  updateProfile(profile: UserProfileUpdate): void {
+    if (profile.avatarUrl !== undefined) this._avatarUrl = profile.avatarUrl;
+    if (profile.phone !== undefined) this._phone = profile.phone;
+    if (profile.birthDate !== undefined) this._birthDate = profile.birthDate;
+    if (profile.bio !== undefined) this._bio = profile.bio;
+    if (profile.locale !== undefined) this._locale = profile.locale;
+    if (profile.timezone !== undefined) this._timezone = profile.timezone;
+    if (profile.address) {
+      this._address = {
+        street: profile.address.street ?? this._address.street,
+        city: profile.address.city ?? this._address.city,
+        state: profile.address.state ?? this._address.state,
+        zipCode: profile.address.zipCode ?? this._address.zipCode,
+        country: profile.address.country ?? this._address.country,
+      };
+    }
     this.touch();
   }
 
@@ -145,11 +258,34 @@ export class User {
     return account?.providerAccountId ?? null;
   }
 
+  /**
+   * Removes a social provider link from the user.
+   * Returns true if removed, false if the provider was not linked.
+   * @throws Error if removing would leave the user with no authentication method.
+   */
+  removeSocialProvider(provider: SocialProvider): boolean {
+    if (!this.hasSocialProvider(provider)) {
+      return false;
+    }
+
+    // Check if user would be left with no auth method
+    const otherSocialCount = this._socialAccounts.filter((sa) => sa.provider !== provider).length;
+    const hasOtherAuthMethod = this._passwordHash !== null || otherSocialCount > 0;
+
+    if (!hasOtherAuthMethod) {
+      throw new Error('Cannot remove the last authentication method');
+    }
+
+    this._socialAccounts = this._socialAccounts.filter((sa) => sa.provider !== provider);
+    this.touch();
+    return true;
+  }
+
   private touch(): void {
     this._updatedAt = new Date();
   }
 
-  toJSON(): UserProps {
+  toJSON(): UserProps & { address: UserAddress } {
     return {
       id: this.id,
       name: this._name,
@@ -161,6 +297,15 @@ export class User {
       socialAccounts: [...this._socialAccounts],
       createdAt: this.createdAt,
       updatedAt: this._updatedAt,
+      mfaEnabled: this._mfaEnabled,
+      mfaMethod: this._mfaMethod,
+      avatarUrl: this._avatarUrl,
+      phone: this._phone,
+      birthDate: this._birthDate,
+      bio: this._bio,
+      locale: this._locale,
+      timezone: this._timezone,
+      address: { ...this._address },
     };
   }
 }

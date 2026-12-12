@@ -14,6 +14,7 @@ import type { RequestPasswordResetUseCase } from '../../../application/use-cases
 import type { ResetPasswordUseCase } from '../../../application/use-cases/auth/reset-password.use-case.js';
 import type { ChangePasswordUseCase } from '../../../application/use-cases/auth/change-password.use-case.js';
 import type { ITokenManager } from '../../../application/ports/token-manager.port.js';
+import type { IssueOrganizationTokenUseCase } from '../../../application/use-cases/auth/issue-organization-token.use-case.js';
 import type {
   LoginBody, RegisterBody, SocialLoginBody, RefreshTokenBody,
   LogoutBody, ValidateTokenBody, VerifyEmailBody,
@@ -21,6 +22,7 @@ import type {
   ResendVerificationBody,
 } from '../schemas/auth.schema.js';
 import { SocialProvider } from '../../../domain/entities/role.entity.js';
+import { resolveClientContext } from '../client-context.js';
 
 export class AuthController {
   constructor(
@@ -39,14 +41,18 @@ export class AuthController {
     private readonly appUrl: string,
     private readonly verificationTokenExpiryHours: number,
     private readonly passwordResetTokenExpiryHours: number,
+    private readonly issueOrganizationTokenUC?: IssueOrganizationTokenUseCase,
+    private readonly authAppUrls: Record<string, string> = {},
   ) {}
 
   async register(request: FastifyRequest<{ Body: RegisterBody }>, reply: FastifyReply) {
+    const appUrl = this.selectAppUrl(request.body.applicationId);
+    if (!appUrl) return this.unconfiguredAppResponse(reply);
     const result = await this.registerUserUC.execute({
       name: request.body.name,
       email: request.body.email,
       password: request.body.password,
-      appUrl: this.appUrl,
+      appUrl,
       verificationTokenExpiryHours: this.verificationTokenExpiryHours,
     });
 
@@ -54,30 +60,76 @@ export class AuthController {
   }
 
   async login(request: FastifyRequest<{ Body: LoginBody }>, reply: FastifyReply) {
+    const client = resolveClientContext(request);
     const result = await this.authenticateUserUC.execute({
       email: request.body.email,
       password: request.body.password,
-      identifier: request.ip,
+      identifier: client.ipAddress,
+      userAgent: client.userAgent,
+      ipAddress: client.ipAddress,
     });
 
-    return reply.status(200).send(result);
+    return this.sendSensitiveResponse(reply, result);
   }
 
   async socialLogin(request: FastifyRequest<{ Body: SocialLoginBody }>, reply: FastifyReply) {
+    const client = resolveClientContext(request);
     const result = await this.authenticateSocialUC.execute({
       provider: request.body.provider as SocialProvider,
       token: request.body.token,
+      userAgent: client.userAgent,
+      ipAddress: client.ipAddress,
     });
 
-    return reply.status(200).send(result);
+    return this.sendSensitiveResponse(reply, result);
   }
 
   async refresh(request: FastifyRequest<{ Body: RefreshTokenBody }>, reply: FastifyReply) {
+    const client = resolveClientContext(request);
     const result = await this.refreshTokenUC.execute({
       refreshToken: request.body.refreshToken,
+      ipAddress: client.ipAddress,
     });
 
-    return reply.status(200).send(result);
+    return this.sendSensitiveResponse(reply, result);
+  }
+
+  async issueOrganizationToken(
+    request: FastifyRequest<{ Params: { orgId: string } }>,
+    reply: FastifyReply,
+  ) {
+    if (!this.issueOrganizationTokenUC || !request.user) {
+      throw new Error('Organization token issuance is not configured');
+    }
+    const client = resolveClientContext(request);
+    const result = await this.issueOrganizationTokenUC.execute({
+      userId: request.user.sub,
+      email: request.user.email,
+      role: request.user.role,
+      organizationId: request.params.orgId,
+      userAgent: client.userAgent,
+      ipAddress: client.ipAddress,
+    });
+    return this.sendSensitiveResponse(reply, result);
+  }
+
+  private sendSensitiveResponse(reply: FastifyReply, payload: unknown) {
+    reply.header('Cache-Control', 'no-store');
+    reply.header('Pragma', 'no-cache');
+    return reply.status(200).send(payload);
+  }
+
+  private selectAppUrl(applicationId?: string): string | undefined {
+    return applicationId ? this.authAppUrls[applicationId] : this.appUrl;
+  }
+
+  private unconfiguredAppResponse(reply: FastifyReply) {
+    return reply.status(400).send({
+      statusCode: 400,
+      error: 'Bad Request',
+      code: 'AUTH_APP_URL_UNCONFIGURED',
+      message: 'The requested application has no configured account email URL',
+    });
   }
 
   async logout(request: FastifyRequest<{ Body: LogoutBody }>, reply: FastifyReply) {
@@ -116,9 +168,11 @@ export class AuthController {
   }
 
   async resendVerification(request: FastifyRequest<{ Body: ResendVerificationBody }>, reply: FastifyReply) {
+    const appUrl = this.selectAppUrl(request.body.applicationId);
+    if (!appUrl) return this.unconfiguredAppResponse(reply);
     const result = await this.resendVerificationEmailUC.execute({
       email: request.body.email,
-      appUrl: this.appUrl,
+      appUrl,
       expiryHours: this.verificationTokenExpiryHours,
     });
 
@@ -126,9 +180,11 @@ export class AuthController {
   }
 
   async forgotPassword(request: FastifyRequest<{ Body: ForgotPasswordBody }>, reply: FastifyReply) {
+    const appUrl = this.selectAppUrl(request.body.applicationId);
+    if (!appUrl) return this.unconfiguredAppResponse(reply);
     const result = await this.requestPasswordResetUC.execute({
       email: request.body.email,
-      appUrl: this.appUrl,
+      appUrl,
       expiryHours: this.passwordResetTokenExpiryHours,
     });
 

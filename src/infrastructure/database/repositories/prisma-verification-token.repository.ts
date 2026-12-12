@@ -53,17 +53,27 @@ export class PrismaVerificationTokenRepository implements IVerificationTokenRepo
     return this.toDomain(raw);
   }
 
-  async markAsUsed(id: string): Promise<void> {
-    await this.prisma.verificationToken.update({
-      where: { id },
+  async consume(id: string): Promise<boolean> {
+    const result = await this.prisma.verificationToken.updateMany({
+      where: { id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
     });
+    return result.count === 1;
   }
 
   async deleteByUserId(userId: string, type: VerificationTokenType): Promise<void> {
     await this.prisma.verificationToken.deleteMany({
       where: { userId, type: type as any, usedAt: null },
     });
+  }
+
+  async findLatestByUserIdAndType(userId: string, type: VerificationTokenType): Promise<VerificationToken | null> {
+    const record = await this.prisma.verificationToken.findFirst({
+      where: { userId, type: type as any },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!record) return null;
+    return this.toDomain(record);
   }
 
   private toDomain(record: any): VerificationToken {

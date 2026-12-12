@@ -16,23 +16,90 @@ export const MessageResponseSchema = Type.Object({
   message: Type.String({ description: 'Human-readable response message' }),
 });
 
-export const TokenResponseSchema = Type.Object({
+export const ForwardedClientContextHeadersSchema = Type.Object({
+  'x-forwarded-for': Type.Optional(Type.String({
+    maxLength: 1024,
+    description: 'Original client IP chain supplied by an authorized BFF/proxy. Ignored when the immediate proxy is not included in TRUSTED_PROXY_CIDRS.',
+  })),
+  'x-original-user-agent': Type.Optional(Type.String({
+    maxLength: 500,
+    description: 'Original browser User-Agent supplied by an authorized BFF/proxy. Ignored when the forwarded IP chain is not trusted.',
+  })),
+}, {
+  additionalProperties: true,
+  description: 'Optional client context forwarded by an authorized BFF/proxy',
+});
+
+export const LoginUserSchema = Type.Object({
+  id: Type.String(),
+  name: Type.String(),
+  email: Type.String({ format: 'email' }),
+  role: Type.String({ enum: ['USER', 'ADMIN'] }),
+  emailVerified: Type.Boolean(),
+});
+
+export const AuthenticatedLoginResponseSchema = Type.Object({
+  type: Type.Literal('authenticated', { description: 'Discriminator for a completed login' }),
   accessToken: Type.String({ description: 'JWT access token (RS256, 15min TTL)' }),
   refreshToken: Type.String({ description: 'Refresh token for token renewal' }),
-  user: Type.Object({
-    id: Type.String(),
-    name: Type.String(),
-    email: Type.String({ format: 'email' }),
-    role: Type.String({ enum: ['USER', 'ADMIN'] }),
-    emailVerified: Type.Boolean(),
-  }),
+  user: LoginUserSchema,
+}, {
+  additionalProperties: false,
+  examples: [{
+    type: 'authenticated',
+    accessToken: 'jwt-access-token',
+    refreshToken: 'refresh-token',
+    user: {
+      id: 'user-id',
+      name: 'Nome',
+      email: 'usuario@email.com',
+      role: 'USER',
+      emailVerified: true,
+    },
+  }],
 });
+
+export const MfaRequiredLoginResponseSchema = Type.Object({
+  type: Type.Literal('mfa_required', { description: 'Discriminator for a pending MFA challenge' }),
+  mfaToken: Type.String({
+    description: 'Single-use MFA challenge token. Valid for 5 minutes and accepted only by MFA challenge endpoints.',
+  }),
+  availableMethods: Type.Array(
+    Type.String({ enum: ['TOTP', 'EMAIL', 'RECOVERY'] }),
+    {
+      minItems: 1,
+      uniqueItems: true,
+      description: 'Methods accepted for this login attempt. The client must only offer these values.',
+    },
+  ),
+}, {
+  additionalProperties: false,
+  examples: [{
+    type: 'mfa_required',
+    mfaToken: 'temporary-mfa-token',
+    availableMethods: ['TOTP', 'EMAIL', 'RECOVERY'],
+  }],
+});
+
+export const LoginResponseSchema = Type.Unsafe<
+  | typeof AuthenticatedLoginResponseSchema.static
+  | typeof MfaRequiredLoginResponseSchema.static
+>({
+  oneOf: [AuthenticatedLoginResponseSchema, MfaRequiredLoginResponseSchema],
+  discriminator: { propertyName: 'type' },
+  description: 'A completed login or an MFA challenge. Session tokens are never returned before MFA succeeds.',
+});
+
+// Backwards-compatible schema name for internal imports.
+export const TokenResponseSchema = AuthenticatedLoginResponseSchema;
 
 // ─── Login ──────────────────────────────────────────────────────────────
 
 export const LoginBodySchema = Type.Object({
   email: Type.String({ format: 'email', description: 'User email address' }),
-  password: Type.String({ minLength: 8, description: 'User password' }),
+  password: Type.String({ minLength: 8, maxLength: 1024, description: 'User password' }),
+}, {
+  examples: [{ email: 'usuario@email.com', password: 'SecurePassword123!' }],
 });
 export type LoginBody = Static<typeof LoginBodySchema>;
 
@@ -41,9 +108,16 @@ export type LoginBody = Static<typeof LoginBodySchema>;
 export const RegisterBodySchema = Type.Object({
   name: Type.String({ minLength: 2, maxLength: 100, description: 'Full name' }),
   email: Type.String({ format: 'email', description: 'Email address (must be unique)' }),
+  applicationId: Type.Optional(Type.String({
+    minLength: 1,
+    maxLength: 80,
+    pattern: '^[a-z0-9][a-z0-9._-]*$',
+    description: 'Configured application key used to select its email verification link',
+  })),
   password: Type.String({
     minLength: 8,
-    description: 'Password (min 8 chars, uppercase, lowercase, digit, special char)',
+    maxLength: 72,
+    description: 'Password (8-72 UTF-8 bytes, uppercase, lowercase, digit, special char)',
   }),
 });
 export type RegisterBody = Static<typeof RegisterBodySchema>;
@@ -69,6 +143,7 @@ export type VerifyEmailBody = Static<typeof VerifyEmailBodySchema>;
 
 export const ResendVerificationBodySchema = Type.Object({
   email: Type.String({ format: 'email', description: 'User email address' }),
+  applicationId: Type.Optional(Type.String({ minLength: 1, maxLength: 80, pattern: '^[a-z0-9][a-z0-9._-]*$' })),
 });
 export type ResendVerificationBody = Static<typeof ResendVerificationBodySchema>;
 
@@ -76,6 +151,7 @@ export type ResendVerificationBody = Static<typeof ResendVerificationBodySchema>
 
 export const ForgotPasswordBodySchema = Type.Object({
   email: Type.String({ format: 'email', description: 'Email address of the account to recover' }),
+  applicationId: Type.Optional(Type.String({ minLength: 1, maxLength: 80, pattern: '^[a-z0-9][a-z0-9._-]*$' })),
 });
 export type ForgotPasswordBody = Static<typeof ForgotPasswordBodySchema>;
 
@@ -85,6 +161,7 @@ export const ResetPasswordBodySchema = Type.Object({
   token: Type.String({ description: 'Password reset token received by email' }),
   newPassword: Type.String({
     minLength: 8,
+    maxLength: 72,
     description: 'New password (must meet complexity requirements)',
   }),
 });
@@ -96,6 +173,7 @@ export const ChangePasswordBodySchema = Type.Object({
   currentPassword: Type.String({ minLength: 1, description: 'Current account password' }),
   newPassword: Type.String({
     minLength: 8,
+    maxLength: 72,
     description: 'New password (must meet complexity requirements)',
   }),
 });
@@ -109,16 +187,26 @@ export const SocialLoginBodySchema = Type.Object({
 });
 export type SocialLoginBody = Static<typeof SocialLoginBodySchema>;
 
-export const SocialLoginResponseSchema = Type.Object({
+export const AuthenticatedSocialLoginResponseSchema = Type.Object({
+  type: Type.Literal('authenticated'),
   accessToken: Type.String(),
   refreshToken: Type.String(),
   user: Type.Object({
     id: Type.String(),
     name: Type.String(),
     email: Type.String(),
-    role: Type.String(),
+    role: Type.String({ enum: ['USER', 'ADMIN'] }),
+    emailVerified: Type.Boolean(),
   }),
   isNewUser: Type.Boolean({ description: 'True if the user was auto-registered' }),
+}, { additionalProperties: false });
+
+export const SocialLoginResponseSchema = Type.Unsafe<
+  | typeof AuthenticatedSocialLoginResponseSchema.static
+  | typeof MfaRequiredLoginResponseSchema.static
+>({
+  oneOf: [AuthenticatedSocialLoginResponseSchema, MfaRequiredLoginResponseSchema],
+  discriminator: { propertyName: 'type' },
 });
 
 // ─── Refresh Token ──────────────────────────────────────────────────────
@@ -133,10 +221,23 @@ export const RefreshTokenResponseSchema = Type.Object({
   refreshToken: Type.String(),
 });
 
+export const OrganizationTokenParamsSchema = Type.Object({
+  orgId: Type.String({ minLength: 1, maxLength: 255 }),
+}, { additionalProperties: false });
+
+export const OrganizationTokenResponseSchema = Type.Object({
+  accessToken: Type.String({ description: 'RS256 token for the VetOrthoPlan API audience' }),
+  refreshToken: Type.String({ description: 'Rotating refresh token bound to this organization' }),
+  organizationId: Type.String(),
+  expiresIn: Type.Integer({ minimum: 1 }),
+}, { additionalProperties: false });
+
 // ─── Logout / Revoke ────────────────────────────────────────────────────
 
 export const LogoutBodySchema = Type.Object({
-  refreshToken: Type.Optional(Type.String({ description: 'Refresh token to revoke' })),
+  refreshToken: Type.Optional(Type.String({
+    description: 'Deprecated compatibility field. The complete refresh family is resolved from the signed access-token session and revoked atomically.',
+  })),
 });
 export type LogoutBody = Static<typeof LogoutBodySchema>;
 
