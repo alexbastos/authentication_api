@@ -95,7 +95,7 @@ export class AuthController {
   }
 
   async issueOrganizationToken(
-    request: FastifyRequest<{ Params: { orgId: string } }>,
+    request: FastifyRequest<{ Params: { orgId: string }; Body?: { productId?: string } | null }>,
     reply: FastifyReply,
   ) {
     if (!this.issueOrganizationTokenUC || !request.user) {
@@ -107,6 +107,7 @@ export class AuthController {
       email: request.user.email,
       role: request.user.role,
       organizationId: request.params.orgId,
+      productId: request.body?.productId,
       userAgent: client.userAgent,
       ipAddress: client.ipAddress,
     });

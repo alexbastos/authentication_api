@@ -15,6 +15,7 @@ export interface TokenPayload {
   iss: string;        // Issuer
   aud?: string;       // Audience (OAuth client_id)
   organizationId?: string;
+  productId?: string;
   scopes?: string[];
   tokenUse: 'access';
 }
@@ -55,6 +56,7 @@ export interface ITokenManager {
     scopes?: string[];
     aud?: string;
     organizationId?: string;
+    productId?: string;
   }): Promise<string>;
   generateRefreshToken(): string;
   generateMfaToken(payload: {

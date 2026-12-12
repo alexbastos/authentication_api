@@ -8,6 +8,7 @@ import type { ITokenManager } from '../../ports/token-manager.port.js';
 import type { ISecureTokenService } from '../../ports/secure-token.port.js';
 import type { IGeoIpService } from '../../ports/geo-ip.port.js';
 import type { IOrganizationRepository } from '../../../domain/repositories/organization.repository.js';
+import type { IOrganizationProductRepository } from '../../../domain/repositories/organization-product.repository.js';
 import { RefreshToken } from '../../../domain/entities/refresh-token.entity.js';
 import {
   InvalidTokenError,
@@ -40,6 +41,7 @@ export class RefreshTokenUseCase {
     private readonly geoIpService?: IGeoIpService,
     private readonly secureTokenService?: ISecureTokenService,
     private readonly organizationRepository?: IOrganizationRepository,
+    private readonly organizationProductRepository?: IOrganizationProductRepository,
   ) {}
 
   async execute(input: RefreshTokenInput): Promise<RefreshTokenOutput> {
@@ -90,6 +92,20 @@ export class RefreshTokenUseCase {
         if (this.sessionRepository) await this.sessionRepository.revokeByFamily(existingToken.family);
         throw new TokenRevokedError();
       }
+
+      // Product-bound tokens stay valid only while the entry is ACTIVE. Fails
+      // closed when the entry repository is not wired.
+      if (existingToken.productId) {
+        const entry = await this.organizationProductRepository?.find(
+          existingToken.organizationId,
+          existingToken.productId,
+        );
+        if (!entry?.isActive) {
+          await this.refreshTokenRepository.revokeAllByFamily(existingToken.family);
+          if (this.sessionRepository) await this.sessionRepository.revokeByFamily(existingToken.family);
+          throw new TokenRevokedError();
+        }
+      }
     }
 
     // 5. Update session activity (lastSeenAt, IP, location)
@@ -122,6 +138,7 @@ export class RefreshTokenUseCase {
       family: existingToken.family, // Same family for reuse detection
       audience: existingToken.audience,
       organizationId: existingToken.organizationId,
+      productId: existingToken.productId,
       userAgent: existingToken.userAgent,
       ipAddress: input.ipAddress ?? existingToken.ipAddress,
       deviceName: existingToken.deviceName,
@@ -144,6 +161,7 @@ export class RefreshTokenUseCase {
       sid: sessionId,
       aud: existingToken.audience,
       organizationId: existingToken.organizationId ?? undefined,
+      productId: existingToken.productId ?? undefined,
     });
 
     return {

@@ -43,7 +43,13 @@ describe("IssueOrganizationTokenUseCase multi-organization access", () => {
 			} as never,
 			{ lookup: vi.fn().mockReturnValue(null) } as never,
 			{ digest: vi.fn((value: string) => `digest:${value}`) } as never,
-			"vetorthoplan-api",
+			{
+				resolve: vi.fn(),
+				defaultProduct: vi.fn().mockReturnValue({ id: "vetorthoplan", audience: "vetorthoplan-api" }),
+			} as never,
+			{ find: vi.fn().mockResolvedValue(null) } as never,
+			"observe",
+			vi.fn(),
 			7,
 			900,
 		);

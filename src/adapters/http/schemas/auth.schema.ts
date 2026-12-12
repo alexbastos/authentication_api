@@ -229,6 +229,13 @@ export const OrganizationTokenParamsSchema = Type.Object({
   orgId: Type.String({ minLength: 1, maxLength: 255 }),
 }, { additionalProperties: false });
 
+export const OrganizationTokenBodySchema = Type.Object({
+  productId: Type.Optional(Type.String({
+    pattern: '^[a-z0-9][a-z0-9._-]{0,79}$',
+    description: 'Product the token is scoped to. When omitted, the default product is used (legacy behavior).',
+  })),
+}, { additionalProperties: false });
+
 export const OrganizationTokenResponseSchema = Type.Object({
   accessToken: Type.String({ description: 'RS256 token for the VetOrthoPlan API audience' }),
   refreshToken: Type.String({ description: 'Rotating refresh token bound to this organization' }),

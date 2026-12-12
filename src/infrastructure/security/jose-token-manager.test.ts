@@ -228,3 +228,21 @@ describe("JoseTokenManager MFA tokens", () => {
 		await expect(manager.verifyAccessToken(token)).rejects.toThrow();
 	});
 });
+
+describe("JoseTokenManager product_id claim", () => {
+	it("round-trips product_id and omits it when unbound", async () => {
+		const { manager } = await createManager();
+		const base = { sub: "u", email: "u@example.com", role: Role.USER, aud: "aud-b", organizationId: "org-1" };
+		const bound = await manager.generateAccessToken({ ...base, productId: "b" });
+		const unbound = await manager.generateAccessToken(base);
+
+		const boundClaims = jose.decodeJwt(bound);
+		expect(boundClaims.product_id).toBe("b");
+		expect(jose.decodeJwt(unbound)).not.toHaveProperty("product_id");
+		await expect(
+			manager.verifyAccessToken(bound, { allowAnyAudience: true }),
+		).resolves.toMatchObject({ productId: "b", organizationId: "org-1", aud: "aud-b" });
+		const verifiedUnbound = await manager.verifyAccessToken(unbound, { allowAnyAudience: true });
+		expect(verifiedUnbound.productId).toBeUndefined();
+	});
+});

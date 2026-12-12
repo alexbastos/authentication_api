@@ -2,6 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import type { IOrganizationRepository } from '../../../domain/repositories/organization.repository.js';
 import type { IRefreshTokenRepository } from '../../../domain/repositories/refresh-token.repository.js';
 import type { ISessionRepository } from '../../../domain/repositories/session.repository.js';
+import type { IOrganizationProductRepository } from '../../../domain/repositories/organization-product.repository.js';
+import type { IProductRegistry } from '../../ports/product-registry.port.js';
 import type { IGeoIpService } from '../../ports/geo-ip.port.js';
 import type { ISecureTokenService } from '../../ports/secure-token.port.js';
 import type { ITokenManager } from '../../ports/token-manager.port.js';
@@ -11,6 +13,8 @@ import { Session } from '../../../domain/entities/session.entity.js';
 import {
   NotOrganizationMemberError,
   OrganizationNotFoundError,
+  ProductNotEnabledError,
+  UnknownProductError,
 } from '../../../domain/errors/domain-errors.js';
 import { parseDeviceName } from '../../services/device-name.service.js';
 
@@ -19,6 +23,8 @@ export interface IssueOrganizationTokenInput {
   email: string;
   role: Role;
   organizationId: string;
+  /** Product the token is scoped to. Omitted by legacy clients. */
+  productId?: string;
   userAgent?: string;
   ipAddress?: string;
 }
@@ -30,6 +36,12 @@ export interface IssueOrganizationTokenOutput {
   expiresIn: number;
 }
 
+export interface ProductEntryWouldBlock {
+  event: 'product_entry_would_block';
+  organizationId: string;
+  productId: string;
+}
+
 export class IssueOrganizationTokenUseCase {
   constructor(
     private readonly organizationRepository: IOrganizationRepository,
@@ -38,7 +50,10 @@ export class IssueOrganizationTokenUseCase {
     private readonly tokenManager: ITokenManager,
     private readonly geoIpService: IGeoIpService,
     private readonly secureTokenService: ISecureTokenService,
-    private readonly audience: string,
+    private readonly productRegistry: IProductRegistry,
+    private readonly organizationProductRepository: IOrganizationProductRepository,
+    private readonly enforcement: 'observe' | 'enforce',
+    private readonly onWouldBlock: (info: ProductEntryWouldBlock) => void,
     private readonly refreshTokenExpiryDays: number,
     private readonly accessTokenTtlSeconds: number,
   ) {}
@@ -54,6 +69,28 @@ export class IssueOrganizationTokenUseCase {
       input.userId,
     );
     if (!membership) throw new NotOrganizationMemberError();
+
+    // Only after membership: non-members must not learn which products exist.
+    const explicit = input.productId !== undefined;
+    const product = explicit
+      ? this.productRegistry.resolve(input.productId as string)
+      : this.productRegistry.defaultProduct();
+    if (!product) throw new UnknownProductError();
+
+    const entry = await this.organizationProductRepository.find(organization.id, product.id);
+    const entered = !!entry && entry.isActive;
+    let boundProductId: string | undefined;
+    if (explicit || this.enforcement === 'enforce') {
+      if (!entered) throw new ProductNotEnabledError();
+      boundProductId = product.id;
+    } else if (!entered) {
+      this.onWouldBlock({
+        event: 'product_entry_would_block',
+        organizationId: organization.id,
+        productId: product.id,
+      });
+    }
+    const audience = product.audience;
 
     const family = uuidv4();
     const sessionId = uuidv4();
@@ -85,16 +122,18 @@ export class IssueOrganizationTokenUseCase {
         email: input.email,
         role: input.role,
         sid: sessionId,
-        aud: this.audience,
+        aud: audience,
         organizationId: organization.id,
+        ...(boundProductId ? { productId: boundProductId } : {}),
       });
       await this.refreshTokenRepository.create(new RefreshToken({
         id: uuidv4(),
         token: this.secureTokenService.digest(refreshTokenValue),
         userId: input.userId,
         family,
-        audience: this.audience,
+        audience,
         organizationId: organization.id,
+        productId: boundProductId ?? null,
         userAgent,
         ipAddress,
         deviceName: parseDeviceName(userAgent),

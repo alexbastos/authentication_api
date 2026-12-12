@@ -79,6 +79,7 @@ export class JoseTokenManager implements ITokenManager {
     scopes?: string[];
     aud?: string;
     organizationId?: string;
+    productId?: string;
   }): Promise<string> {
     await this.loadKeys();
 
@@ -91,6 +92,7 @@ export class JoseTokenManager implements ITokenManager {
       ...(payload.scopes ? { scopes: payload.scopes } : {}),
       ...(payload.sid ? { sid: payload.sid } : {}),
       ...(payload.organizationId ? { org_id: payload.organizationId } : {}),
+      ...(payload.productId ? { product_id: payload.productId } : {}),
       jti,
     })
       .setProtectedHeader({ alg: 'RS256', kid: 'auth-key-1' })
@@ -174,6 +176,7 @@ export class JoseTokenManager implements ITokenManager {
       || (!Array.isArray(payload.aud) && typeof payload.aud !== 'string')
       || (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || payload.scopes.some((scope) => typeof scope !== 'string')))
       || (payload.org_id !== undefined && typeof payload.org_id !== 'string')
+      || (payload.product_id !== undefined && typeof payload.product_id !== 'string')
     ) {
       throw new Error('Invalid access token type');
     }
@@ -185,6 +188,7 @@ export class JoseTokenManager implements ITokenManager {
       permissions: (payload.permissions as string[]) ?? undefined,
       sid: (payload.sid as string) ?? undefined,
       organizationId: (payload.org_id as string) ?? undefined,
+      productId: (payload.product_id as string) ?? undefined,
       jti: payload.jti as string,
       iat: payload.iat as number,
       exp: payload.exp as number,

@@ -264,8 +264,16 @@ export function createContainer(env: Env): Container {
     secureTokenService, mfaRepository, mfaChallengeService, env.JWT_AUDIENCE,
   );
   const validateTokenUC = new ValidateTokenUseCase(tokenManager, redis, userRepository, sessionRepository);
+  const productRegistry = new EnvProductRegistry({
+    products: env.AUTH_PRODUCTS,
+    defaultProductId: env.DEFAULT_PRODUCT_ID,
+    defaultAudience: env.VETORTHOPLAN_AUDIENCE,
+    defaultName: env.APP_PRODUCT_NAME,
+  });
+  const organizationProductRepository = new PrismaOrganizationProductRepository(prisma);
   const refreshTokenUC = new RefreshTokenUseCase(
     userRepository, refreshTokenRepository, tokenManager, env.JWT_REFRESH_TOKEN_EXPIRY_DAYS, sessionRepository, geoIpService, secureTokenService, orgRepository,
+    organizationProductRepository,
   );
   const issueOrganizationTokenUC = new IssueOrganizationTokenUseCase(
     orgRepository,
@@ -274,7 +282,10 @@ export function createContainer(env: Env): Container {
     tokenManager,
     geoIpService,
     secureTokenService,
-    env.VETORTHOPLAN_AUDIENCE,
+    productRegistry,
+    organizationProductRepository,
+    env.PRODUCT_ENTRY_ENFORCEMENT,
+    (info) => console.warn(JSON.stringify({ level: 'warn', ...info })),
     env.JWT_REFRESH_TOKEN_EXPIRY_DAYS,
     parseAccessTokenTtlSeconds(env.JWT_ACCESS_TOKEN_EXPIRY),
   );
@@ -437,13 +448,6 @@ export function createContainer(env: Env): Container {
     defaultFromAddress: env.EMAIL_FROM_ADDRESS,
     defaultProductName: env.APP_PRODUCT_NAME,
   });
-  const productRegistry = new EnvProductRegistry({
-    products: env.AUTH_PRODUCTS,
-    defaultProductId: env.DEFAULT_PRODUCT_ID,
-    defaultAudience: env.VETORTHOPLAN_AUDIENCE,
-    defaultName: env.APP_PRODUCT_NAME,
-  });
-  const organizationProductRepository = new PrismaOrganizationProductRepository(prisma);
   const enterProductUC = new EnterProductUseCase(
     orgRepository, organizationProductRepository, applicationRegistry, productRegistry,
   );

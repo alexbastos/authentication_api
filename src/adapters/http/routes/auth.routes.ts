@@ -1,6 +1,7 @@
 // ─── Auth Routes ──────────────────────────────────────────────────────────
 
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
+import { strictBodyValidatorCompiler } from '../strict-validator.js';
 import type { AuthController } from '../controllers/auth.controller.js';
 import {
   LoginBodySchema,
@@ -12,6 +13,7 @@ import {
   RefreshTokenBodySchema,
   RefreshTokenResponseSchema,
   OrganizationTokenParamsSchema,
+  OrganizationTokenBodySchema,
   OrganizationTokenResponseSchema,
   LogoutBodySchema,
   ValidateTokenBodySchema,
@@ -195,8 +197,13 @@ export function registerAuthRoutes(
   });
 
   // ─── POST /authentication_api/api/v1/auth/organizations/:orgId/token ───
-  app.post<{ Params: { orgId: string } }>('/authentication_api/api/v1/auth/organizations/:orgId/token', {
+  app.post<{ Params: { orgId: string }; Body?: { productId?: string } | null }>('/authentication_api/api/v1/auth/organizations/:orgId/token', {
     preHandler: authMiddleware,
+    validatorCompiler: strictBodyValidatorCompiler,
+    // Legacy clients send no body at all: treat it as `{}` so it stays valid.
+    preValidation: async (request) => {
+      if (request.body === undefined || request.body === null) request.body = {};
+    },
     config: {
       rateLimit: {
         max: 10,
@@ -205,11 +212,13 @@ export function registerAuthRoutes(
     },
     schema: {
       tags: ['Auth', 'Organizations'],
-      summary: 'Issue a VetOrthoPlan access token for an organization',
-      description: 'Requires a valid authentication-api access token. Verifies active organization membership and returns an RS256 access token for the VetOrthoPlan audience, with org_id and a separate refresh-token session.',
+      summary: 'Issue a product-scoped access token for an organization',
+      description: 'Requires a valid authentication-api access token. Verifies active organization membership, then returns an RS256 access token for the audience of the requested product (body.productId, optional; defaults to the default product) with org_id, and a separate refresh-token session. When productId is given, the organization must have an ACTIVE entry in that product (403 PRODUCT_NOT_ENABLED otherwise; 400 UNKNOWN_PRODUCT for an unregistered id) and the token carries a product_id claim. The body is optional.',
       params: OrganizationTokenParamsSchema,
+      body: OrganizationTokenBodySchema,
       response: {
         200: OrganizationTokenResponseSchema,
+        400: ErrorResponseSchema,
         401: ErrorResponseSchema,
         403: ErrorResponseSchema,
         404: ErrorResponseSchema,
