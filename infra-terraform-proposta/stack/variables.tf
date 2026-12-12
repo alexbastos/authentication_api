@@ -1,0 +1,187 @@
+variable "project" {
+  type    = string
+  default = "plataforma"
+}
+
+variable "environment" {
+  type = string
+  validation {
+    condition     = contains(["homolog", "prod"], var.environment)
+    error_message = "environment deve ser homolog ou prod."
+  }
+}
+
+variable "region" {
+  type    = string
+  default = "sa-east-1"
+}
+
+variable "azs" {
+  type = list(string)
+}
+
+variable "vpc_cidr" {
+  type = string
+}
+
+variable "nat_per_az" {
+  type = bool
+}
+
+variable "enable_interface_endpoints" {
+  type    = bool
+  default = true
+}
+
+# ─── DNS / TLS ───────────────────────────────────────────────────────────
+variable "api_domain" {
+  description = "Domínio público da API (ex.: api.homolog.exemplo.com.br)."
+  type        = string
+}
+
+variable "certificate_arn" {
+  type = string
+}
+
+variable "route53_zone_id" {
+  description = "Zona do api_domain. null = criar o registro DNS manualmente."
+  type        = string
+  default     = null
+}
+
+# ─── Aplicações clientes (fonte única para SES, CORS e AUTH_APPLICATIONS) ─
+variable "applications" {
+  description = "Softwares clientes. sender_domain precisa estar em ses_domains."
+  type = map(object({
+    app_url      = string
+    product_name = string
+    from_address = string
+    logo_url     = optional(string)
+    products     = list(string)
+    cors_origins = list(string)
+  }))
+}
+
+variable "ses_domains" {
+  description = "domínio remetente => route53_zone_id (ou null)."
+  type        = map(string)
+}
+
+variable "default_app_url" {
+  description = "APP_URL legado (clientes sem applicationId)."
+  type        = string
+}
+
+variable "default_from_address" {
+  type = string
+}
+
+# ─── Auth API ────────────────────────────────────────────────────────────
+variable "auth_image_tag" {
+  type = string
+}
+
+variable "auth_cpu" {
+  type    = number
+  default = 512
+}
+
+variable "auth_memory" {
+  type    = number
+  default = 1024
+}
+
+variable "auth_min_count" {
+  type    = number
+  default = 2
+}
+
+variable "auth_max_count" {
+  type    = number
+  default = 6
+}
+
+variable "auth_extra_environment" {
+  description = "Variáveis não sensíveis adicionais (JWT_ISSUER, TERMS_VERSION, ...)."
+  type        = map(string)
+  default     = {}
+}
+
+variable "auth_db" {
+  type = object({
+    instance_class = string
+    multi_az       = bool
+    enable_proxy   = bool
+    backup_days    = number
+  })
+}
+
+variable "redis" {
+  type = object({
+    node_type = string
+    replicas  = number
+  })
+}
+
+# ─── Cobrança (E4) ───────────────────────────────────────────────────────
+variable "enable_billing" {
+  description = "Liga banco, fila, barramento e serviços de cobrança. Manter false até a E4."
+  type        = bool
+  default     = false
+}
+
+variable "billing_image_tag" {
+  type    = string
+  default = "0.0.0"
+}
+
+variable "billing_db" {
+  type = object({
+    instance_class = string
+    multi_az       = bool
+    enable_proxy   = bool
+    backup_days    = number
+  })
+  default = {
+    instance_class = "db.t4g.micro"
+    multi_az       = false
+    enable_proxy   = false
+    backup_days    = 7
+  }
+}
+
+variable "payment_webhook_allowed_cidrs" {
+  type    = list(string)
+  default = []
+}
+
+# ─── Proteção e operação ─────────────────────────────────────────────────
+variable "deletion_protection" {
+  type = bool
+}
+
+variable "auth_rate_limit_per_5min" {
+  type    = number
+  default = 300
+}
+
+variable "global_rate_limit_per_5min" {
+  type    = number
+  default = 3000
+}
+
+variable "alarm_email" {
+  type    = string
+  default = null
+}
+
+variable "log_retention_days" {
+  type    = number
+  default = 30
+}
+
+variable "enable_execute_command" {
+  description = "ECS Exec para depuração. Desligado em produção."
+  type        = bool
+  default     = false
+}

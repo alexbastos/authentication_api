@@ -1,0 +1,164 @@
+# Roadmap de implementação — onboarding multicliente e checkout
+
+Acompanhamento por etapas do [plano geral](../PLANO_GERAL_ONBOARDING_E_CHECKOUT.md). Cada etapa termina em um **portão de validação**: só se avança quando todos os itens do portão estiverem marcados e a evidência registrada (link do PR, saída de teste, print ou log de homologação).
+
+Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluído · `[!]` bloqueado (anotar motivo)
+
+| Etapa | Repositório | Plano detalhado | Status |
+| --- | --- | --- | --- |
+| E0. Fundação AWS e decisões | `infra-terraform-proposta/` (futuro projeto próprio) | [README da proposta](../../infra-terraform-proposta/README.md) | `[ ]` |
+| E1. E-mail por aplicação | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
+| E2. Onboarding global | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
+| E3. Entrada no produto | `authentication_api` | escrever após portão E2 | `[ ]` |
+| E4. Serviço de cobrança | `billing_api` (novo) | escrever após spike Asaas da E0 | `[ ]` |
+| E5. Acesso comercial na API do produto | API clínica | escrever após contrato E4 | `[ ]` |
+| E6. Painel e segundo software | `authentication_api` + painel | escrever após E3 | `[ ]` |
+| E7. Piloto e expansão | todos | runbook do piloto | `[ ]` |
+
+Dependências: E1 → E2 → E3. E0 vem antes de qualquer deploy em homologação. E4 pode começar depois que o contrato de E3 estiver fechado; E3 não precisa estar em produção. E5 depende de E4. E6 pode correr em paralelo com E4/E5.
+
+---
+
+## Como validar em todas as etapas
+
+| Camada | Comando / ação | Quando |
+| --- | --- | --- |
+| Tipos e lint | `npm run typecheck && npm run lint` | Todo commit |
+| Unitários | `npm run test:unit` | Todo commit |
+| Integração com Postgres real | `docker compose up -d postgres` e depois `DATABASE_URL=$DATABASE_URL_TEST npm run test:integration` | Toda tarefa que toca migração, transação, índice ou concorrência |
+| Contrato HTTP | testes `*.contract.test.ts` com `app.inject` | Toda rota nova ou alterada |
+| Migração | `npx prisma migrate deploy` em banco com cópia anonimizada de homologação e depois as queries de verificação da etapa | Antes de cada deploy |
+| Homologação | roteiro manual da etapa (curl/Postman) com evidência anexada | Portão da etapa |
+| Infra | `terraform fmt -check && terraform validate && terraform plan` | Toda mudança em `infra-terraform-proposta/` |
+
+Registre a evidência de cada portão na seção **Registro** ao final da etapa.
+
+---
+
+## E0. Fundação AWS e decisões
+
+**Objetivo:** homologação provisionada por Terraform, decisões arquiteturais registradas e spike do Asaas concluído.
+
+Entregas
+- [ ] ADR-001 Topologia: RDS separado para auth e para cobrança; SQS + DLQ para webhooks; EventBridge para eventos de assinatura
+- [ ] ADR-002 Requisitos não funcionais: login p95 < 300 ms, `/users/me` p95 < 150 ms, checkout start p95 < 1,5 s (inclui Asaas), RPO 5 min / RTO 1 h (preencher com os valores aprovados)
+- [ ] ADR-003 Identidade compartilhada entre marcas (texto LGPD, comportamento de "e-mail já cadastrado")
+- [ ] `infra-terraform-proposta/envs/homolog` aplicado: VPC, RDS auth, Redis, ECS auth, ALB + WAF, segredos, SES
+- [ ] Spike Asaas sandbox: cartão hospedado, Pix, cupom no 1º período, renovação, webhook, timeout (relatório curto)
+
+Portão E0
+- [ ] `terraform plan` sem diffs depois do `apply`
+- [ ] `curl https://<dominio-homolog>/health/authentication_api` → 200
+- [ ] Adaptações da app para ECS aplicadas (ver "Adaptações necessárias na aplicação" no README do Terraform): chaves JWT via variável, migração em task separada, `REDIS_TLS=true`
+- [ ] Teste de conectividade: task ECS de auth **não** alcança o RDS da cobrança (security group)
+- [ ] Rate limit do WAF dispara com 600 req/5 min de um IP (teste com `hey` ou `ab`)
+- [ ] Relatório do spike Asaas anexado; decisão "cartão hospedado × formulário próprio" registrada
+
+Registro: _(PRs, saídas, datas)_
+
+---
+
+## E1. E-mail por aplicação
+
+**Objetivo:** cadastro, reenvio e recuperação de senha enviam e-mail com marca, remetente e link do software de origem; tokens novos guardam a aplicação.
+
+Entregas (tarefas 1–4 do plano detalhado)
+- [ ] Registro de aplicações (`AUTH_APPLICATIONS`) com compatibilidade para `AUTH_APP_URLS`/`APP_URL`
+- [ ] Porta de e-mail recebe `EmailBrand`; SES e console usam URL, remetente e nome do produto (corrige o link que hoje usa a `APP_URL` global)
+- [ ] `verification_tokens.application_id`, validação de correspondência na confirmação, reenvio sem invalidar o token de outra aplicação
+- [ ] OpenAPI atualizado
+
+Portão E1
+- [ ] Testes unitários e de contrato verdes (anexar saída)
+- [ ] Homologação: cadastro com `applicationId=vetorthoplan` e com `applicationId=segundo-app` → dois e-mails com remetente, nome e domínio de link distintos (prints)
+- [ ] `applicationId=desconhecido` → 400 `AUTH_APP_URL_UNCONFIGURED` (código existente preservado)
+- [ ] Cliente legado sem `applicationId` → link com `APP_URL` e remetente padrão
+- [ ] Token emitido para A, confirmado com `applicationId=B` → 400; sem `applicationId` (frontend legado) → 200
+- [ ] Token legado (sem `application_id`) emitido antes do deploy continua confirmando
+
+Rollback: remover `AUTH_APPLICATIONS` do ambiente → volta ao comportamento legado; a coluna nova é anulável e pode ficar.
+
+Registro: _(PRs, saídas, datas)_
+
+---
+
+## E2. Onboarding global
+
+**Objetivo:** `POST /onboarding`, situação em `GET /users/me`, `type`/`plan` em `GET /organizations`, restrições da conta individual e aceite de convite que conclui o onboarding.
+
+Entregas (tarefas 5–11 do plano detalhado)
+- [ ] Migração aditiva (type, plan, owner_user_id, team_size, job_title, onboarding_completed_at, occupation, referral_source, user_consents, índice único parcial)
+- [ ] Caso de uso transacional com lock do usuário e slug com nova tentativa
+- [ ] Rota `POST /onboarding` com união discriminada
+- [ ] `GET /users/me` com `onboarding` e `pendingInvitations`; `GET /organizations` com `type` e `plan`
+- [ ] Restrições `INDIVIDUAL_ACCOUNT_RESTRICTED` em convite, aceite, troca de papel e remoção
+- [ ] Aceite de convite conclui o onboarding na mesma transação
+- [ ] Backfill de `onboarding_completed_at` e queries de verificação
+
+Portão E2
+- [ ] Integração com Postgres: 10 chamadas paralelas de `POST /onboarding` → 1 organização, 9 × 409
+- [ ] Integração: segunda `INDIVIDUAL` para o mesmo dono é recusada pelo banco (índice parcial)
+- [ ] Integração: falha forçada na gravação de aceites → nada gravado (rollback)
+- [ ] Contrato: 400 sem gravação, 401 sem sessão, 403 sem e-mail verificado, 409 repetido
+- [ ] Homologação: autônomo, clínica, usuário Google e aceite de convite de ponta a ponta no frontend do VetOrthoPlan
+- [ ] Migração em cópia de homologação: `SELECT count(*) FROM users u WHERE onboarding_completed_at IS NULL AND EXISTS (SELECT 1 FROM organization_members m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=u.id AND o.is_active)` → 0
+- [ ] Troca de token (`issue-organization-token`) funciona para organização `INDIVIDUAL` e a API clínica lista casos
+
+Rollback: feature flag do frontend desliga a tela; as rotas novas não afetam as existentes; a migração é só aditiva.
+
+Registro: _(PRs, saídas, datas)_
+
+---
+
+## E3. Entrada no produto (plano a escrever após E2)
+
+Escopo previsto
+- Tabela `organization_products (organization_id, product_id, status, created_by, created_at)` com `UNIQUE(organization_id, product_id)`
+- Registro de aplicações com `products[]` permitidos (já previsto em `AUTH_APPLICATIONS`)
+- `org_invitations.application_id` e unicidade de convite pendente por (organização, e-mail)
+- Token de organização com audiência do produto; recusa quando a organização não entrou no produto
+- Aceites com escopo de aplicação/produto em `user_consents.scope`
+
+Portão E3 (rascunho)
+- [ ] Organização com entrada só no produto A → token para o produto B recusado
+- [ ] Usuário já concluído entra em um segundo software sem reabrir o onboarding global
+- [ ] Convite rastreado pelo software de origem
+
+---
+
+## E4. Serviço de cobrança (novo repositório)
+
+Escopo previsto: catálogo e ofertas por `product_id`, cupons com reserva transacional, checkout idempotente, webhook Asaas → SQS → worker com deduplicação, assinatura e acesso comercial por `(organization_id, product_id)`, eventos `subscription.*` no EventBridge, conciliação agendada.
+
+Portão E4 (rascunho)
+- [ ] Cartão mensal, anual com cupom, cartão recusado, Pix pago e Pix expirado no sandbox
+- [ ] Webhook repetido não estende o período duas vezes; evento antigo não reverte renovação
+- [ ] Timeout do Asaas com resultado desconhecido → conciliação antes de repetir
+- [ ] Preço e cupom de um produto não aplicáveis a outro
+- [ ] Carga: 200 webhooks/s por 5 min sem perda (fila e DLQ vazia)
+
+---
+
+## E5. Acesso comercial na API do produto
+
+- [ ] Cliente da cobrança com `client_credentials` e escopo `billing:read:<produto>`
+- [ ] Cache local/Redis com TTL de 5 min e invalidação por evento
+- [ ] Modo observação: registra a decisão, não bloqueia; métrica "bloquearia"
+- [ ] Indisponibilidade da cobrança → mantém o último período pago confirmado
+
+---
+
+## E6. Painel e segundo software
+
+- [ ] Configuração de aplicações em banco, com precedência sobre o ambiente e fallback
+- [ ] `ADMIN` global com MFA, CSRF, sessão via BFF, auditoria e controle de concorrência
+- [ ] Segundo software completa cadastro, onboarding, entrada no produto e checkout **sem mudança de código**
+
+---
+
+## E7. Piloto
+
+- [ ] Flags independentes: onboarding, vendas, bloqueio comercial
+- [ ] Compra real controlada conciliada
+- [ ] Ensaio de pausa de vendas e de retorno do bloqueio ao modo observação
+- [ ] Primeira renovação real acompanhada

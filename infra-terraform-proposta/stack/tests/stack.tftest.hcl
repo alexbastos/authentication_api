@@ -1,0 +1,152 @@
+# Testes offline (sem credenciais AWS): terraform test
+# Provider AWS simulado; verificam as decisões de arquitetura no plano.
+
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "sa-east-1" }
+  }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = { arn = "arn:aws:secretsmanager:sa-east-1:123456789012:secret:mock-AbCdEf" }
+  }
+  mock_resource "aws_db_instance" {
+    defaults = {
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:sa-east-1:123456789012:secret:rds-mock", kms_key_id = "k", secret_status = "active" }]
+    }
+  }
+  mock_resource "aws_sesv2_email_identity" {
+    defaults = {
+      arn                     = "arn:aws:ses:sa-east-1:123456789012:identity/mock"
+      dkim_signing_attributes = [{ tokens = ["a", "b", "c"], current_signing_key_length = "RSA_2048_BIT", domain_signing_private_key = null, domain_signing_selector = null, last_key_generation_timestamp = "", next_signing_key_length = "RSA_2048_BIT", signing_attributes_origin = "AWS_SES", status = "SUCCESS" }]
+    }
+  }
+}
+
+variables {
+  environment          = "homolog"
+  azs                  = ["sa-east-1a", "sa-east-1b"]
+  vpc_cidr             = "10.20.0.0/16"
+  nat_per_az           = false
+  api_domain           = "api.test.example"
+  certificate_arn      = "arn:aws:acm:sa-east-1:123456789012:certificate/test"
+  default_app_url      = "https://legacy.example"
+  default_from_address = "no-reply@vet.example"
+  ses_domains          = { "vet.example" = null, "two.example" = null }
+  applications = {
+    vetorthoplan = {
+      app_url      = "https://vet.example"
+      product_name = "VetOrthoPlan"
+      from_address = "no-reply@vet.example"
+      products     = ["vetorthoplan"]
+      cors_origins = ["https://vet.example"]
+    }
+    segundo-app = {
+      app_url      = "https://two.example"
+      product_name = "Segundo"
+      from_address = "no-reply@two.example"
+      logo_url     = "https://two.example/logo.png"
+      products     = ["segundo-app"]
+      cors_origins = ["https://two.example"]
+    }
+  }
+  auth_image_tag      = "test"
+  auth_db             = { instance_class = "db.t4g.micro", multi_az = false, enable_proxy = false, backup_days = 1 }
+  redis               = { node_type = "cache.t4g.micro", replicas = 0 }
+  deletion_protection = false
+}
+
+run "billing_disabled_creates_no_billing_resources" {
+  command = plan
+
+  assert {
+    condition     = length(module.billing_db) == 0 && length(module.billing_messaging) == 0 && length(module.billing_api) == 0
+    error_message = "Com enable_billing=false nada de cobrança deve ser criado."
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.billing) == 0
+    error_message = "Segredos de cobrança não devem existir com cobrança desligada."
+  }
+}
+
+run "auth_database_only_accepts_auth_api" {
+  command = plan
+
+  assert {
+    condition     = module.auth_db.allowed_clients == toset(["auth-api"])
+    error_message = "O banco de auth deve aceitar conexões apenas da auth-api."
+  }
+}
+
+run "auth_applications_json_matches_registry_contract" {
+  command = plan
+
+  assert {
+    condition     = jsondecode(local.auth_applications_json)["vetorthoplan"].appUrl == "https://vet.example"
+    error_message = "AUTH_APPLICATIONS sem appUrl da aplicação."
+  }
+
+  assert {
+    condition     = jsondecode(local.auth_applications_json)["segundo-app"].logoUrl == "https://two.example/logo.png"
+    error_message = "logoUrl deve ser propagado quando informado."
+  }
+
+  assert {
+    condition     = !contains(keys(jsondecode(local.auth_applications_json)["vetorthoplan"]), "logoUrl")
+    error_message = "logoUrl ausente não deve virar null no JSON."
+  }
+
+  assert {
+    condition     = toset(local.cors_origins) == toset(["https://vet.example", "https://two.example"])
+    error_message = "CORS deve reunir as origens de todas as aplicações."
+  }
+}
+
+run "billing_enabled_gets_its_own_database_and_queue" {
+  command = plan
+
+  variables {
+    enable_billing    = true
+    billing_image_tag = "test"
+  }
+
+  assert {
+    condition     = length(module.billing_db) == 1
+    error_message = "Cobrança precisa de instância RDS própria."
+  }
+
+  assert {
+    condition     = module.billing_db[0].allowed_clients == toset(["billing-api", "billing-worker"])
+    error_message = "O banco de cobrança deve aceitar apenas billing-api e billing-worker."
+  }
+
+  assert {
+    condition     = !contains(module.billing_db[0].allowed_clients, "auth-api")
+    error_message = "A auth-api não pode alcançar o banco de cobrança."
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.billing) == 4
+    error_message = "Cobrança precisa dos 4 segredos próprios."
+  }
+
+  assert {
+    condition     = length(module.billing_messaging) == 1
+    error_message = "Fila de webhooks e barramento devem existir."
+  }
+}
+
+run "prod_requires_valid_environment_name" {
+  command = plan
+
+  variables {
+    environment = "staging"
+  }
+
+  expect_failures = [var.environment]
+}

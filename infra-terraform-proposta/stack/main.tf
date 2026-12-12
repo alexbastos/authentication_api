@@ -1,0 +1,232 @@
+locals {
+  name = "${var.project}-${var.environment}"
+
+  # Formato esperado por AUTH_APPLICATIONS (Tarefa 1 do plano E1).
+  auth_applications_json = jsonencode({
+    for id, a in var.applications : id => merge(
+      {
+        appUrl      = a.app_url
+        productName = a.product_name
+        fromAddress = a.from_address
+        products    = a.products
+      },
+      a.logo_url != null ? { logoUrl = a.logo_url } : {}
+    )
+  })
+
+  cors_origins = distinct(flatten([for a in values(var.applications) : a.cors_origins]))
+}
+
+data "aws_caller_identity" "current" {}
+
+# ─── Rede ────────────────────────────────────────────────────────────────
+module "network" {
+  source                     = "../modules/network"
+  name                       = local.name
+  region                     = var.region
+  cidr                       = var.vpc_cidr
+  azs                        = var.azs
+  nat_per_az                 = var.nat_per_az
+  enable_interface_endpoints = var.enable_interface_endpoints
+}
+
+# ─── Imagens ─────────────────────────────────────────────────────────────
+module "ecr" {
+  source       = "../modules/ecr"
+  repositories = ["${var.project}/auth-api", "${var.project}/billing-api"]
+}
+
+# ─── Borda ───────────────────────────────────────────────────────────────
+module "edge" {
+  source                     = "../modules/alb-waf"
+  name                       = local.name
+  vpc_id                     = module.network.vpc_id
+  vpc_cidr                   = module.network.vpc_cidr
+  public_subnet_ids          = module.network.public_subnet_ids
+  certificate_arn            = var.certificate_arn
+  deletion_protection        = var.deletion_protection
+  auth_rate_limit_per_5min   = var.auth_rate_limit_per_5min
+  global_rate_limit_per_5min = var.global_rate_limit_per_5min
+  webhook_allowed_cidrs      = var.payment_webhook_allowed_cidrs
+  log_retention_days         = var.log_retention_days
+}
+
+resource "aws_route53_record" "api" {
+  count   = var.route53_zone_id != null ? 1 : 0
+  zone_id = var.route53_zone_id
+  name    = var.api_domain
+  type    = "A"
+  alias {
+    name                   = module.edge.alb_dns_name
+    zone_id                = module.edge.alb_zone_id
+    evaluate_target_health = true
+  }
+}
+
+# ─── Cluster ─────────────────────────────────────────────────────────────
+resource "aws_ecs_cluster" "this" {
+  name = local.name
+  setting {
+    name  = "containerInsights"
+    value = "enhanced"
+  }
+}
+
+resource "aws_ecs_cluster_capacity_providers" "this" {
+  cluster_name       = aws_ecs_cluster.this.name
+  capacity_providers = ["FARGATE", "FARGATE_SPOT"]
+  default_capacity_provider_strategy {
+    capacity_provider = "FARGATE"
+    weight            = 1
+  }
+}
+
+# Security groups dos serviços ficam aqui para quebrar o ciclo serviço <-> dados.
+resource "aws_security_group" "auth_api" {
+  name        = "${local.name}-auth-api"
+  description = "Tasks auth-api"
+  vpc_id      = module.network.vpc_id
+}
+
+# ─── Dados da identidade ─────────────────────────────────────────────────
+module "auth_db" {
+  source                     = "../modules/rds-postgres"
+  name                       = "${local.name}-auth"
+  vpc_id                     = module.network.vpc_id
+  subnet_ids                 = module.network.data_subnet_ids
+  database_name              = "authentication"
+  instance_class             = var.auth_db.instance_class
+  multi_az                   = var.auth_db.multi_az
+  enable_proxy               = var.auth_db.enable_proxy
+  backup_retention_days      = var.auth_db.backup_days
+  deletion_protection        = var.deletion_protection
+  allowed_security_group_ids = { auth-api = aws_security_group.auth_api.id }
+}
+
+module "redis" {
+  source                     = "../modules/redis"
+  name                       = local.name
+  vpc_id                     = module.network.vpc_id
+  subnet_ids                 = module.network.data_subnet_ids
+  node_type                  = var.redis.node_type
+  replicas                   = var.redis.replicas
+  allowed_security_group_ids = { auth-api = aws_security_group.auth_api.id }
+}
+
+module "ses" {
+  source  = "../modules/ses"
+  name    = local.name
+  domains = var.ses_domains
+}
+
+resource "aws_s3_bucket" "avatars" {
+  bucket = "${local.name}-avatars-${data.aws_caller_identity.current.account_id}"
+}
+
+resource "aws_s3_bucket_public_access_block" "avatars" {
+  bucket                  = aws_s3_bucket.avatars.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "avatars" {
+  bucket = aws_s3_bucket.avatars.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_ownership_controls" "avatars" {
+  bucket = aws_s3_bucket.avatars.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_cors_configuration" "avatars" {
+  bucket = aws_s3_bucket.avatars.id
+  cors_rule {
+    allowed_methods = ["GET", "PUT"]
+    allowed_origins = local.cors_origins
+    allowed_headers = ["*"]
+    max_age_seconds = 3000
+  }
+}
+
+# ─── Auth API ────────────────────────────────────────────────────────────
+module "auth_api" {
+  source                 = "../modules/ecs-service"
+  name                   = "auth-api"
+  cluster_name           = aws_ecs_cluster.this.name
+  cluster_arn            = aws_ecs_cluster.this.arn
+  vpc_id                 = module.network.vpc_id
+  subnet_ids             = module.network.app_subnet_ids
+  security_group_id      = aws_security_group.auth_api.id
+  image                  = "${module.ecr.repository_urls["${var.project}/auth-api"]}:${var.auth_image_tag}"
+  cpu                    = var.auth_cpu
+  memory                 = var.auth_memory
+  min_count              = var.auth_min_count
+  max_count              = var.auth_max_count
+  command                = ["node", "dist/server.js"]
+  migration_command      = ["npx", "prisma", "migrate", "deploy"]
+  container_port         = 3000
+  health_check_path      = "/health/authentication_api"
+  attach_to_alb          = true
+  listener_arn           = module.edge.https_listener_arn
+  listener_priority      = 100
+  path_patterns          = ["/authentication_api/*", "/health/authentication_api", "/oauth/*"]
+  host_headers           = [var.api_domain]
+  alb_security_group_id  = module.edge.security_group_id
+  enable_execute_command = var.enable_execute_command
+  log_retention_days     = var.log_retention_days
+
+  environment = merge({
+    NODE_ENV              = "production"
+    PORT                  = "3000"
+    TRUST_PROXY           = "true"
+    TRUSTED_PROXY_CIDRS   = join(",", module.network.public_subnet_cidrs)
+    REDIS_HOST            = module.redis.primary_endpoint
+    REDIS_PORT            = "6379"
+    REDIS_TLS             = "true"
+    EMAIL_PROVIDER        = "ses"
+    AWS_REGION            = var.region
+    SES_CONFIGURATION_SET = module.ses.configuration_set_name
+    EMAIL_FROM_ADDRESS    = var.default_from_address
+    APP_URL               = var.default_app_url
+    AUTH_APPLICATIONS     = local.auth_applications_json
+    CORS_ORIGIN           = join(",", local.cors_origins)
+    S3_AVATAR_BUCKET      = aws_s3_bucket.avatars.bucket
+  }, var.auth_extra_environment)
+
+  secrets = {
+    DATABASE_URL         = aws_secretsmanager_secret.auth["database-url"].arn
+    REDIS_PASSWORD       = module.redis.auth_secret_arn
+    JWT_PRIVATE_KEY      = aws_secretsmanager_secret.auth["jwt-private-key"].arn
+    JWT_PUBLIC_KEY       = aws_secretsmanager_secret.auth["jwt-public-key"].arn
+    GOOGLE_CLIENT_SECRET = aws_secretsmanager_secret.auth["google-client-secret"].arn
+  }
+
+  attach_task_policy = true
+
+  task_policy_json = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "SendAccountEmails"
+        Effect   = "Allow"
+        Action   = ["ses:SendEmail", "ses:SendRawEmail"]
+        Resource = concat(module.ses.identity_arns, [module.ses.configuration_set_arn])
+      },
+      {
+        Sid      = "Avatars"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.avatars.arn}/*"
+      }
+    ]
+  })
+}

@@ -1,0 +1,191 @@
+# Serviço de cobrança (E4). Banco, segredos e permissões SEPARADOS da identidade.
+# Tudo aqui só existe com enable_billing = true.
+
+locals {
+  billing = var.enable_billing ? 1 : 0
+}
+
+resource "aws_security_group" "billing_api" {
+  count       = local.billing
+  name        = "${local.name}-billing-api"
+  description = "Tasks billing-api"
+  vpc_id      = module.network.vpc_id
+}
+
+resource "aws_security_group" "billing_worker" {
+  count       = local.billing
+  name        = "${local.name}-billing-worker"
+  description = "Tasks billing-worker"
+  vpc_id      = module.network.vpc_id
+}
+
+module "billing_db" {
+  source                = "../modules/rds-postgres"
+  count                 = local.billing
+  name                  = "${local.name}-billing"
+  vpc_id                = module.network.vpc_id
+  subnet_ids            = module.network.data_subnet_ids
+  database_name         = "billing"
+  instance_class        = var.billing_db.instance_class
+  multi_az              = var.billing_db.multi_az
+  enable_proxy          = var.billing_db.enable_proxy
+  backup_retention_days = var.billing_db.backup_days
+  deletion_protection   = var.deletion_protection
+  # Registros financeiros: retenção de backup maior em produção via billing_db.backup_days.
+  allowed_security_group_ids = {
+    billing-api    = aws_security_group.billing_api[0].id
+    billing-worker = aws_security_group.billing_worker[0].id
+  }
+}
+
+module "billing_messaging" {
+  source = "../modules/billing-messaging"
+  count  = local.billing
+  name   = local.name
+}
+
+locals {
+  billing_common_env = var.enable_billing ? {
+    NODE_ENV           = "production"
+    AWS_REGION         = var.region
+    AUTH_JWKS_URL      = "https://${var.api_domain}/authentication_api/api/v1/auth/.well-known/jwks.json"
+    AUTH_TOKEN_URL     = "https://${var.api_domain}/oauth/token"
+    WEBHOOK_QUEUE_URL  = module.billing_messaging[0].webhook_queue_url
+    COMMERCE_EVENT_BUS = module.billing_messaging[0].event_bus_name
+    ALLOWED_PRODUCTS   = join(",", distinct(flatten([for a in values(var.applications) : a.products])))
+  } : {}
+
+  billing_secrets = var.enable_billing ? {
+    DATABASE_URL        = aws_secretsmanager_secret.billing["database-url"].arn
+    ASAAS_API_KEY       = aws_secretsmanager_secret.billing["asaas-api-key"].arn
+    ASAAS_WEBHOOK_TOKEN = aws_secretsmanager_secret.billing["asaas-webhook-token"].arn
+    AUTH_CLIENT_SECRET  = aws_secretsmanager_secret.billing["auth-client-secret"].arn
+  } : {}
+}
+
+module "billing_api" {
+  source                 = "../modules/ecs-service"
+  count                  = local.billing
+  name                   = "billing-api"
+  cluster_name           = aws_ecs_cluster.this.name
+  cluster_arn            = aws_ecs_cluster.this.arn
+  vpc_id                 = module.network.vpc_id
+  subnet_ids             = module.network.app_subnet_ids
+  security_group_id      = aws_security_group.billing_api[0].id
+  image                  = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}"
+  command                = ["node", "dist/server.js"]
+  migration_command      = ["npx", "prisma", "migrate", "deploy"]
+  health_check_path      = "/health/billing_api"
+  attach_to_alb          = true
+  listener_arn           = module.edge.https_listener_arn
+  listener_priority      = 200
+  path_patterns          = ["/billing_api/*", "/health/billing_api"]
+  host_headers           = [var.api_domain]
+  alb_security_group_id  = module.edge.security_group_id
+  min_count              = 2
+  max_count              = 4
+  enable_execute_command = var.enable_execute_command
+  log_retention_days     = var.log_retention_days
+  environment            = local.billing_common_env
+  secrets                = local.billing_secrets
+
+  # A API só PUBLICA na fila (webhook persistido -> fila). Não consome nem publica eventos.
+  attach_task_policy = true
+  task_policy_json = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["sqs:SendMessage"]
+      Resource = module.billing_messaging[0].webhook_queue_arn
+    }]
+  })
+}
+
+module "billing_worker" {
+  source                  = "../modules/ecs-service"
+  count                   = local.billing
+  name                    = "billing-worker"
+  cluster_name            = aws_ecs_cluster.this.name
+  cluster_arn             = aws_ecs_cluster.this.arn
+  vpc_id                  = module.network.vpc_id
+  subnet_ids              = module.network.app_subnet_ids
+  security_group_id       = aws_security_group.billing_worker[0].id
+  image                   = "${module.ecr.repository_urls["${var.project}/billing-api"]}:${var.billing_image_tag}"
+  command                 = ["node", "dist/worker.js"]
+  cpu                     = 256
+  memory                  = 512
+  min_count               = 1
+  max_count               = 4
+  scale_on_queue_name     = module.billing_messaging[0].webhook_queue_name
+  queue_messages_per_task = 100
+  enable_execute_command  = var.enable_execute_command
+  log_retention_days      = var.log_retention_days
+  environment             = local.billing_common_env
+  secrets                 = local.billing_secrets
+
+  attach_task_policy = true
+
+  task_policy_json = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]
+        Resource = module.billing_messaging[0].webhook_queue_arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = module.billing_messaging[0].event_bus_arn
+      }
+    ]
+  })
+}
+
+# Conciliação periódica com o Asaas (06:00 BRT). Reusa a imagem do worker.
+resource "aws_iam_role" "scheduler" {
+  count = local.billing
+  name  = "${local.name}-billing-scheduler"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+}
+
+resource "aws_iam_role_policy" "scheduler" {
+  count = local.billing
+  role  = aws_iam_role.scheduler[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["ecs:RunTask"], Resource = module.billing_worker[0].task_definition_arn },
+      { Effect = "Allow", Action = ["iam:PassRole"], Resource = [module.billing_worker[0].execution_role_arn, module.billing_worker[0].task_role_arn] }
+    ]
+  })
+}
+
+resource "aws_scheduler_schedule" "reconcile" {
+  count                        = local.billing
+  name                         = "${local.name}-billing-reconcile"
+  schedule_expression          = "cron(0 6 * * ? *)"
+  schedule_expression_timezone = "America/Sao_Paulo"
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_ecs_cluster.this.arn
+    role_arn = aws_iam_role.scheduler[0].arn
+    ecs_parameters {
+      task_definition_arn = module.billing_worker[0].task_definition_arn
+      launch_type         = "FARGATE"
+      network_configuration {
+        subnets          = module.network.app_subnet_ids
+        security_groups  = [aws_security_group.billing_worker[0].id]
+        assign_public_ip = false
+      }
+    }
+    input = jsonencode({
+      containerOverrides = [{ name = "billing-worker", command = ["node", "dist/reconcile.js"] }]
+    })
+  }
+}
