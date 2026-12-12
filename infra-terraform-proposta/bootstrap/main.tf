@@ -10,7 +10,7 @@ terraform {
 
 variable "region" {
   type    = string
-  default = "sa-east-1"
+  default = "us-east-2"
 }
 
 variable "project" {
@@ -18,8 +18,15 @@ variable "project" {
   default = "plataforma"
 }
 
+variable "allowed_account_ids" {
+  description = "Contas AWS em que o bootstrap pode rodar."
+  type        = list(string)
+  default     = ["395212577266"]
+}
+
 provider "aws" {
-  region = var.region
+  region              = var.region
+  allowed_account_ids = var.allowed_account_ids
 }
 
 data "aws_caller_identity" "current" {}

@@ -146,7 +146,7 @@ O portão é pensado para **homolog**: com `--env prod` o ECS Exec fica desabili
 
 Também conferir no CloudWatch: alarmes criados, flow logs com o `REJECT` do teste de isolamento e métricas do WAF.
 
-## Ordem de grandeza de custo (sa-east-1, homologação)
+## Ordem de grandeza de custo (us-east-2, homologação)
 
 NAT Gateway, ALB, interface endpoints (6 × 2 AZs) e RDS/Redis `t4g.micro` são os itens fixos principais. Para reduzir o custo de homologação: `enable_interface_endpoints = false` (o tráfego passa pelo NAT) e `auth_min_count = 1`. Confira os valores na AWS Pricing Calculator antes de aprovar o orçamento: preços mudam e não estão fixados aqui.
 

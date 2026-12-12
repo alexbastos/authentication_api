@@ -1,5 +1,5 @@
-bucket       = "plataforma-tfstate-SUBSTITUIR_ACCOUNT_ID"
+bucket       = "plataforma-tfstate-395212577266"
 key          = "homolog/stack.tfstate"
-region       = "sa-east-1"
+region       = "us-east-2"
 encrypt      = true
 use_lockfile = true

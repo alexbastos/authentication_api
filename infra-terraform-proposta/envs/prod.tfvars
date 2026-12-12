@@ -1,12 +1,15 @@
 # Produção: NAT por AZ, Multi-AZ, RDS Proxy, Redis com réplica, proteção contra exclusão.
 environment = "prod"
-region      = "sa-east-1"
-azs         = ["sa-east-1a", "sa-east-1b", "sa-east-1c"]
-vpc_cidr    = "10.30.0.0/16"
-nat_per_az  = true
+region      = "us-east-2"
+
+# Trava de conta: o Terraform recusa rodar com credenciais de outra conta.
+allowed_account_ids = ["395212577266"]
+azs                 = ["us-east-2a", "us-east-2b", "us-east-2c"]
+vpc_cidr            = "10.30.0.0/16"
+nat_per_az          = true
 
 api_domain      = "api.exemplo.com.br"
-certificate_arn = "arn:aws:acm:sa-east-1:000000000000:certificate/SUBSTITUIR"
+certificate_arn = "arn:aws:acm:us-east-2:000000000000:certificate/SUBSTITUIR"
 route53_zone_id = null
 
 default_app_url      = "https://app.vetorthoplan.exemplo.com.br"

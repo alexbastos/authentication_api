@@ -37,7 +37,7 @@ locals {
     S3_AVATAR_BUCKET      = aws_s3_bucket.avatars.bucket
     TERMS_VERSION         = var.terms_version
     PRIVACY_VERSION       = var.privacy_version
-  }, {
+    }, {
     DEFAULT_PRODUCT_ID        = var.default_product_id
     PRODUCT_ENTRY_ENFORCEMENT = var.product_entry_enforcement
   }, var.auth_products == "" ? {} : { AUTH_PRODUCTS = var.auth_products }, var.auth_extra_environment)

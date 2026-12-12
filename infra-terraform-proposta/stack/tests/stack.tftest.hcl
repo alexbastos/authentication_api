@@ -6,22 +6,22 @@ mock_provider "aws" {
     defaults = { account_id = "123456789012" }
   }
   mock_data "aws_region" {
-    defaults = { region = "sa-east-1" }
+    defaults = { region = "us-east-2" }
   }
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
   mock_resource "aws_secretsmanager_secret" {
-    defaults = { arn = "arn:aws:secretsmanager:sa-east-1:123456789012:secret:mock-AbCdEf" }
+    defaults = { arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:mock-AbCdEf" }
   }
   mock_resource "aws_db_instance" {
     defaults = {
-      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:sa-east-1:123456789012:secret:rds-mock", kms_key_id = "k", secret_status = "active" }]
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds-mock", kms_key_id = "k", secret_status = "active" }]
     }
   }
   mock_resource "aws_sesv2_email_identity" {
     defaults = {
-      arn                     = "arn:aws:ses:sa-east-1:123456789012:identity/mock"
+      arn                     = "arn:aws:ses:us-east-2:123456789012:identity/mock"
       dkim_signing_attributes = [{ tokens = ["a", "b", "c"], current_signing_key_length = "RSA_2048_BIT", domain_signing_private_key = null, domain_signing_selector = null, last_key_generation_timestamp = "", next_signing_key_length = "RSA_2048_BIT", signing_attributes_origin = "AWS_SES", status = "SUCCESS" }]
     }
   }
@@ -29,11 +29,12 @@ mock_provider "aws" {
 
 variables {
   environment          = "homolog"
-  azs                  = ["sa-east-1a", "sa-east-1b"]
+  allowed_account_ids  = ["123456789012"]
+  azs                  = ["us-east-2a", "us-east-2b"]
   vpc_cidr             = "10.20.0.0/16"
   nat_per_az           = false
   api_domain           = "api.test.example"
-  certificate_arn      = "arn:aws:acm:sa-east-1:123456789012:certificate/test"
+  certificate_arn      = "arn:aws:acm:us-east-2:123456789012:certificate/test"
   default_app_url      = "https://legacy.example"
   default_from_address = "no-reply@vet.example"
   terms_version        = "2026-12"
@@ -258,4 +259,14 @@ run "product_entry_enforcement_rejects_invalid" {
   }
 
   expect_failures = [var.product_entry_enforcement]
+}
+
+run "allowed_account_ids_rejects_invalid" {
+  command = plan
+
+  variables {
+    allowed_account_ids = ["12345"]
+  }
+
+  expect_failures = [var.allowed_account_ids]
 }

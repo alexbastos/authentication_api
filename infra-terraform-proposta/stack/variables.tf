@@ -13,7 +13,17 @@ variable "environment" {
 
 variable "region" {
   type    = string
-  default = "sa-east-1"
+  default = "us-east-2"
+}
+
+variable "allowed_account_ids" {
+  description = "Contas AWS em que esta stack pode rodar. O provider recusa qualquer outra (protege contra perfil/credencial errada)."
+  type        = list(string)
+  nullable    = false
+  validation {
+    condition     = length(var.allowed_account_ids) > 0 && alltrue([for id in var.allowed_account_ids : can(regex("^[0-9]{12}$", id))])
+    error_message = "allowed_account_ids deve ter ao menos um ID de conta com 12 dígitos."
+  }
 }
 
 variable "azs" {
