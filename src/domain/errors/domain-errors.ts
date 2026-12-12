@@ -116,6 +116,12 @@ export class InvalidVerificationTokenError extends DomainError {
   }
 }
 
+export class ApplicationMismatchError extends DomainError {
+  constructor() {
+    super('Verification token was issued for a different application', 'APPLICATION_MISMATCH');
+  }
+}
+
 export class ExpiredVerificationTokenError extends DomainError {
   constructor() {
     super('Verification token has expired. Please request a new one.', 'EXPIRED_VERIFICATION_TOKEN');

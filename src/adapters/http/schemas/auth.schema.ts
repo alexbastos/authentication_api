@@ -136,6 +136,7 @@ export const RegisterResponseSchema = Type.Object({
 
 export const VerifyEmailBodySchema = Type.Object({
   token: Type.String({ description: 'Verification token received by email' }),
+  applicationId: Type.Optional(Type.String({ pattern: '^[a-z0-9][a-z0-9._-]{0,79}$' })),
 });
 export type VerifyEmailBody = Static<typeof VerifyEmailBodySchema>;
 

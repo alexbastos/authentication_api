@@ -58,6 +58,7 @@ export class RequestPasswordResetUseCase {
       expiresAt,
       usedAt: null,
       createdAt: new Date(),
+      applicationId: null,
     });
 
     await this.verificationTokenRepository.create(resetToken);

@@ -158,6 +158,7 @@ export class AuthController {
   async verifyEmail(request: FastifyRequest<{ Body: VerifyEmailBody }>, reply: FastifyReply) {
     const result = await this.verifyEmailUC.execute({
       token: request.body.token,
+      applicationId: request.body.applicationId,
     });
 
     return reply.status(200).send(result);

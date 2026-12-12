@@ -89,7 +89,7 @@ export function registerAuthRoutes(
     schema: {
       tags: ['Auth', 'Email Verification'],
       summary: 'Verify email address',
-      description: 'Confirms the user email address using the token received by email. Must be called before user can log in.',
+      description: 'Confirms the user email address using the token received by email. Must be called before user can log in. The optional applicationId identifies the application the link was opened from; if the token was issued for a different application the request fails with APPLICATION_MISMATCH (400). Tokens issued without an application, and requests without applicationId, are accepted.',
       body: VerifyEmailBodySchema,
       response: {
         200: MessageResponseSchema,

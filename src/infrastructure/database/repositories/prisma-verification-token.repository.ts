@@ -19,6 +19,7 @@ export class PrismaVerificationTokenRepository implements IVerificationTokenRepo
         expiresAt: data.expiresAt,
         usedAt: data.usedAt,
         createdAt: data.createdAt,
+        applicationId: data.applicationId,
       },
     });
     return this.toDomain(record);
@@ -61,9 +62,15 @@ export class PrismaVerificationTokenRepository implements IVerificationTokenRepo
     return result.count === 1;
   }
 
-  async deleteByUserId(userId: string, type: VerificationTokenType): Promise<void> {
+  async deleteByUserId(
+    userId: string,
+    type: VerificationTokenType,
+    applicationId?: string | null,
+  ): Promise<void> {
+    // Prisma treats `undefined` as "no filter" and `null` as "IS NULL": keep them distinct.
+    const applicationFilter = applicationId === undefined ? {} : { applicationId };
     await this.prisma.verificationToken.deleteMany({
-      where: { userId, type: type as any, usedAt: null },
+      where: { userId, type: type as any, usedAt: null, ...applicationFilter },
     });
   }
 
@@ -85,6 +92,7 @@ export class PrismaVerificationTokenRepository implements IVerificationTokenRepo
       expiresAt: record.expiresAt,
       usedAt: record.usedAt,
       createdAt: record.createdAt,
+      applicationId: record.applicationId ?? null,
     });
   }
 }
