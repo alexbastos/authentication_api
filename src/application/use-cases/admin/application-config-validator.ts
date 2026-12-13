@@ -34,12 +34,18 @@ export function validateUrl(
   return `${label} must use https`;
 }
 
-const CONTROL_OR_SPACE = /[\s\u0000-\u001f\u007f]/;
+function hasWhitespaceOrControl(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code <= 0x20 || code === 0x7f || /\s/.test(ch)) return true;
+  }
+  return false;
+}
 
 /** Strict addr-spec check: single `@`, no whitespace/control chars, dotted domain, max 254. */
 export function validateEmailAddress(label: string, value: string): string | null {
   const invalid = `${label} is not a valid email address`;
-  if (value.length > 254 || CONTROL_OR_SPACE.test(value)) return invalid;
+  if (value.length > 254 || hasWhitespaceOrControl(value)) return invalid;
   const parts = value.split('@');
   if (parts.length !== 2) return invalid;
   const [local, domain] = parts;
