@@ -56,8 +56,15 @@ async function main(): Promise<void> {
 
 	const prisma = new PrismaClient({ log: ["error"] });
 	try {
-		const useCase = new ImportEnvConfigUseCase(new PrismaAdminConfigRepository(prisma));
+		const knownProducts = new Set(products.map((p) => p.productId));
+		const useCase = new ImportEnvConfigUseCase(new PrismaAdminConfigRepository(prisma), {
+			production: env.NODE_ENV === "production",
+			allowedSenderDomains: env.EMAIL_ALLOWED_SENDER_DOMAINS,
+			productExists: (id) => knownProducts.has(id),
+		});
 		const result = await useCase.execute({ dryRun, products, applications });
+		// Warnings carry ids and validator messages only, never configuration values.
+		for (const warning of result.warnings) console.error(`warning: ${warning}`);
 		console.log(JSON.stringify({ dryRun, ...result }, null, 2));
 	} finally {
 		await prisma.$disconnect();

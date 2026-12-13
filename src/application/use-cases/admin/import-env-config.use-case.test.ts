@@ -139,4 +139,35 @@ describe("ImportEnvConfigUseCase", () => {
 		expect(repo.order).toEqual([]);
 		expect(repo.apps.size + repo.products.size).toBe(0);
 	});
+
+	it("import_reports_validation_warnings", async () => {
+		const repo = new FakeRepo();
+		const uc = new ImportEnvConfigUseCase(repo as IAdminConfigRepository, {
+			production: true,
+			allowedSenderDomains: ["captagov.example.com"],
+			productExists: (id) => id === "vetorthoplan",
+		});
+		const base = input();
+		const res = await uc.execute({
+			...base,
+			applications: [
+				...base.applications,
+				{
+					applicationId: "bad",
+					appUrl: "https://secret-host.example.com/?token=abc",
+					productName: "Bad",
+					fromAddress: "x@evil.com",
+					products: ["ghost"],
+				},
+			],
+		});
+		expect(res.created).toContain("application:bad");
+		expect(repo.apps.has("bad")).toBe(true);
+		expect(res.warnings.some((w) => w.startsWith("application:bad: "))).toBe(true);
+		expect(res.warnings.some((w) => w.startsWith("application:captagov"))).toBe(false);
+		const text = res.warnings.join("\n");
+		expect(text).not.toContain("secret-host");
+		expect(text).not.toContain("token=abc");
+		expect(text).not.toContain("evil.com");
+	});
 });

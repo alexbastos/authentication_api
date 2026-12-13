@@ -2,6 +2,10 @@ import type { NewApplicationConfig, NewProductConfig } from "../../../domain/ent
 import { ConfigAlreadyExistsError } from "../../../domain/errors/domain-errors.js";
 import { diffFields } from "../../../domain/services/config-diff.js";
 import type { IAdminConfigRepository } from "../../ports/admin-config.repository.port.js";
+import {
+	validateApplicationConfig,
+	type ValidationContext,
+} from "./application-config-validator.js";
 import { APPLICATION_AUDIT_FIELDS } from "./manage-application-config.use-case.js";
 import { PRODUCT_AUDIT_FIELDS } from "./manage-product-config.use-case.js";
 
@@ -35,14 +39,20 @@ export interface ImportEnvConfigResult {
 	/** Entries as `product:<id>` / `application:<id>`. With dryRun: what would be created. */
 	created: string[];
 	skipped: string[];
+	/** `application:<id>: <validator messages>`; never contains configuration values. */
+	warnings: string[];
 }
 
 /** Copies env-only configuration into the database. Never overwrites an existing row. */
 export class ImportEnvConfigUseCase {
-	constructor(private readonly repo: IAdminConfigRepository) {}
+	constructor(
+		private readonly repo: IAdminConfigRepository,
+		/** When given, imported applications are checked against the current rules (warn only). */
+		private readonly validation?: ValidationContext,
+	) {}
 
 	async execute(input: ImportEnvConfigInput): Promise<ImportEnvConfigResult> {
-		const result: ImportEnvConfigResult = { created: [], skipped: [] };
+		const result: ImportEnvConfigResult = { created: [], skipped: [], warnings: [] };
 
 		// Products first: applications reference them.
 		for (const p of input.products) {
@@ -76,6 +86,7 @@ export class ImportEnvConfigUseCase {
 				result.skipped.push(label);
 				continue;
 			}
+			this.warnIfInvalid(a, label, result);
 			if (input.dryRun) {
 				result.created.push(label);
 				continue;
@@ -98,6 +109,16 @@ export class ImportEnvConfigUseCase {
 			);
 		}
 		return result;
+	}
+
+	private warnIfInvalid(
+		a: ImportApplicationInput,
+		label: string,
+		result: ImportEnvConfigResult,
+	): void {
+		if (!this.validation) return;
+		const messages = validateApplicationConfig(a, this.validation);
+		if (messages.length > 0) result.warnings.push(`${label}: ${messages.join("; ")}`);
 	}
 
 	/** A duplicate raised by a concurrent run counts as skipped. */

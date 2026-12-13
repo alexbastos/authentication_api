@@ -274,7 +274,9 @@ Observações:
 
 - `GET /admin/applications/:id` devolve 404 para aplicações que existem só no ambiente; a listagem as mostra com `source: "env"`. Para assumir uma aplicação do ambiente, crie-a por `POST` ou rode a importação (abaixo).
 - `redirectUrls` de clientes: `https`, ou `http` apenas em `127.0.0.1` ou `[::1]` (`localhost` não vale), sem fragmento e sem credenciais.
-- **Atenção:** alterar a `audience` de um produto muda a audience dos tokens de organização emitidos **depois** da alteração. Tokens já emitidos mantêm a audience antiga até expirar, e a API do produto precisa aceitar a nova.
+- **Atenção:** alterar a `audience` de um produto afeta apenas as **novas** sessões de organização/produto. O refresh copia a audience antiga para cada token rotacionado, então sessões existentes a mantêm até terminarem ou serem revogadas (não apenas até o access token expirar). Para que adotem a nova audience, revogue-as; a API do produto precisa aceitar a nova.
+- A criação e a edição de produtos aplicam as mesmas invariantes de audience do ambiente (não pode ser `JWT_AUDIENCE` nem `mfa-challenge`, não pode repetir a de outro produto, e o produto padrão deve manter `VETORTHOPLAN_AUDIENCE`); violações devolvem 400 `INVALID_PRODUCT_CONFIG`.
+- Com `APPLICATION_CONFIG_SOURCE=env`, as escritas administrativas são gravadas e auditadas, mas **não têm efeito** até a fonte voltar a `database`. A listagem continua mostrando as linhas do banco como `source: "database"` mesmo com a resolução usando o ambiente.
 
 ### Concorrência (ETag / If-Match)
 
@@ -292,6 +294,10 @@ npm run config:import-env -- --dry-run # apenas relata
 ```
 
 Importa produtos (antes) e aplicações (`AUTH_PRODUCTS`, `AUTH_APPLICATIONS` e `AUTH_APP_URLS`; entradas legadas usam `APP_PRODUCT_NAME` e `EMAIL_FROM_ADDRESS`), com auditoria `system:import-env`. É idempotente e **nunca sobrescreve** o que já está no banco; imprime em JSON o que foi `created` e `skipped`.
+
+Para cada aplicação importada que não passaria nas regras atuais (por exemplo `appUrl` com query string), o script avisa no stderr com o id e as mensagens de validação (nunca os valores) e importa a linha mesmo assim.
+
+**Atenção:** depois que um id existe no banco, essa linha **sobrepõe** qualquer edição posterior do mesmo id em `AUTH_APPLICATIONS`/`AUTH_PRODUCTS`, e as invariantes de boot do ambiente deixam de protegê-lo. Altere-o pela API administrativa.
 
 ---
 
