@@ -122,6 +122,15 @@ import { MfaChallengeService } from './application/services/mfa-challenge.servic
 // Controllers
 import type { IProductRegistry } from './application/ports/product-registry.port.js';
 import { EnvProductRegistry } from './infrastructure/config/env-product-registry.js';
+import { AdminApplicationController } from './adapters/http/controllers/admin-application.controller.js';
+import {
+  ApplicationConfigHistoryUseCase,
+  CreateApplicationConfigUseCase,
+  GetApplicationConfigUseCase,
+  ListApplicationConfigsUseCase,
+  UpdateApplicationConfigUseCase,
+  type ApplicationConfigDeps,
+} from './application/use-cases/admin/manage-application-config.use-case.js';
 import { PrismaAdminConfigRepository } from './infrastructure/database/repositories/prisma-admin-config.repository.js';
 import { ConfigSnapshotService } from './application/services/config-snapshot.service.js';
 import type { IAdminConfigRepository } from './application/ports/admin-config.repository.port.js';
@@ -155,6 +164,7 @@ export interface Container {
   authController: AuthController;
   userController: UserController;
   clientAppController: ClientAppController;
+  adminApplicationController: AdminApplicationController;
   sessionController: SessionController;
   organizationController: OrganizationController;
   rbacController: RbacController;
@@ -491,6 +501,34 @@ export function createContainer(env: Env): Container {
     getOnboardingStatusUC,
   );
   const clientAppController = new ClientAppController(registerClientAppUC, listClientAppsUC);
+  const envApplicationRegistry = new EnvApplicationRegistry({
+    applications: env.AUTH_APPLICATIONS ?? {},
+    legacyAppUrls: env.AUTH_APP_URLS,
+    defaultAppUrl: env.APP_URL,
+    defaultFromAddress: env.EMAIL_FROM_ADDRESS,
+    defaultProductName: env.APP_PRODUCT_NAME,
+  });
+  const applicationConfigDeps: ApplicationConfigDeps = {
+    repo: adminConfigRepository,
+    clientApps: clientAppRepository,
+    validation: {
+      production: env.NODE_ENV === 'production',
+      allowedSenderDomains: env.EMAIL_ALLOWED_SENDER_DOMAINS,
+      productExists: (id) => productRegistry.resolve(id) !== null,
+    },
+    envApplications: () =>
+      [...new Set([...Object.keys(env.AUTH_APPLICATIONS ?? {}), ...Object.keys(env.AUTH_APP_URLS)])]
+        .map((id) => envApplicationRegistry.resolve(id))
+        .filter((a): a is NonNullable<typeof a> => a !== null),
+    refreshSnapshot: () => configSnapshot.refresh().catch(() => undefined),
+  };
+  const adminApplicationController = new AdminApplicationController(
+    new ListApplicationConfigsUseCase(applicationConfigDeps),
+    new GetApplicationConfigUseCase(applicationConfigDeps),
+    new CreateApplicationConfigUseCase(applicationConfigDeps),
+    new UpdateApplicationConfigUseCase(applicationConfigDeps),
+    new ApplicationConfigHistoryUseCase(applicationConfigDeps),
+  );
   const sessionController = new SessionController(
     listSessionsUC, revokeSessionUC, getLoginHistoryUC,
     linkSocialAccountUC, unlinkSocialAccountUC,
@@ -536,6 +574,7 @@ export function createContainer(env: Env): Container {
     authController,
     userController,
     clientAppController,
+    adminApplicationController,
     sessionController,
     organizationController,
     rbacController,

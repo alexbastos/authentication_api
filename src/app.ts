@@ -20,6 +20,7 @@ import { registerRbacRoutes } from './adapters/http/routes/rbac.routes.js';
 import { registerWebhookRoutes } from './adapters/http/routes/webhook.routes.js';
 import { registerOAuthRoutes } from './adapters/http/routes/oauth.routes.js';
 import { registerMfaRoutes } from './adapters/http/routes/mfa.routes.js';
+import { registerAdminApplicationRoutes } from './adapters/http/routes/admin-application.routes.js';
 import { registerOnboardingRoutes } from './adapters/http/routes/onboarding.routes.js';
 import { DomainError } from './domain/errors/domain-errors.js';
 import fs from 'node:fs';
@@ -373,6 +374,7 @@ Authorization: Bearer <access_token>
   registerAuthRoutes(app, container.authController, container.authMiddleware);
   registerUserRoutes(app, container.userController, container.authMiddleware);
   registerClientAppRoutes(app, container.clientAppController, container.authMiddleware, container.mfaRequiredMiddleware);
+  registerAdminApplicationRoutes(app, container.adminApplicationController, container.authMiddleware, container.mfaRequiredMiddleware);
   registerSessionRoutes(app, container.sessionController, container.authMiddleware);
   registerOrganizationRoutes(app, container.organizationController, container.authMiddleware);
   registerRbacRoutes(app, container.rbacController, container.authMiddleware);
@@ -407,6 +409,14 @@ Authorization: Bearer <access_token>
         CLIENT_APP_ALREADY_EXISTS: 409,
         USER_NOT_FOUND: 404,
         CLIENT_APP_NOT_FOUND: 404,
+        APPLICATION_NOT_FOUND: 404,
+        PRODUCT_NOT_FOUND: 404,
+        APPLICATION_ALREADY_EXISTS: 409,
+        PRODUCT_ALREADY_EXISTS: 409,
+        VERSION_CONFLICT: 412,
+        PRECONDITION_REQUIRED: 428,
+        INVALID_APPLICATION_CONFIG: 400,
+        INVALID_PRODUCT_CONFIG: 400,
         WEAK_PASSWORD: 400,
         SOCIAL_AUTH_FAILED: 400,
         INVALID_VERIFICATION_TOKEN: 400,

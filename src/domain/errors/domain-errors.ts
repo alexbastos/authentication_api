@@ -508,3 +508,15 @@ export class VersionConflictError extends DomainError {
     super('The resource was modified by someone else; reload and retry', 'VERSION_CONFLICT');
   }
 }
+
+export class InvalidApplicationConfigError extends DomainError {
+  constructor(message: string) {
+    super(message, 'INVALID_APPLICATION_CONFIG');
+  }
+}
+
+export class PreconditionRequiredError extends DomainError {
+  constructor() {
+    super('A valid If-Match header is required', 'PRECONDITION_REQUIRED');
+  }
+}
