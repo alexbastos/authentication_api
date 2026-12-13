@@ -19,6 +19,7 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:prod": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "config:import-env": "tsx scripts/import-env-config.ts",
     "db:studio": "prisma studio",
     "keys:generate": "bash scripts/generate-keys.sh",
     "docker:up": "docker-compose up -d",

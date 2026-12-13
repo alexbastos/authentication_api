@@ -14,6 +14,7 @@ Emite tokens **JWT RS256** padrão OAuth 2.0 / OIDC que podem ser consumidos por
 - [Requisitos](#-requisitos)
 - [Início Rápido](#-início-rápido)
 - [Configuração](#-configuração)
+- [Configuração administrativa](#-configuração-administrativa)
 - [Endpoints da API](#-endpoints-da-api)
 - [Social Login (Google)](#-social-login-google)
 - [Token Strategy](#-token-strategy)
@@ -222,6 +223,75 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `AUTH_PRODUCTS` | Registro de produtos em JSON: `{"<id>":{"audience":"...","name":"...","termsVersion":"..."}}` (`termsVersion` opcional). Ids seguem `^[a-z0-9][a-z0-9._-]{0,79}$`. A audiência de um produto não pode ser igual a `JWT_AUDIENCE` nem a `mfa-challenge`, e dois produtos não podem compartilhar audiência (a API não sobe). Todo produto citado em `AUTH_APPLICATIONS[*].products` precisa existir aqui. Quando definido, `AUTH_PRODUCTS[DEFAULT_PRODUCT_ID].audience` deve ser igual a `VETORTHOPLAN_AUDIENCE` (a API não sobe caso contrário) | produto único `DEFAULT_PRODUCT_ID` com `VETORTHOPLAN_AUDIENCE` e `APP_PRODUCT_NAME` |
 | `DEFAULT_PRODUCT_ID` | Produto usado quando a troca de token não informa `productId` | `vetorthoplan` |
 | `PRODUCT_ENTRY_ENFORCEMENT` | `observe` ou `enforce`; só afeta a chamada legada (sem `productId`) | `observe` |
+
+---
+
+## 🛠 Configuração administrativa
+
+Aplicações (marca, URL, remetente, produtos) e produtos (audience, nome, termos) podem ser mantidos no banco por uma API administrativa, com histórico auditado e controle de concorrência.
+
+### Precedência
+
+1. **Banco** (tabelas editadas pela API administrativa);
+2. **Ambiente** (`AUTH_APPLICATIONS` e `AUTH_PRODUCTS`);
+3. **Legado** (`AUTH_APP_URLS` e os padrões `APP_URL`, `APP_PRODUCT_NAME`, `EMAIL_FROM_ADDRESS`).
+
+Se o banco estiver indisponível, a API mantém o último snapshot bom (ou o ambiente, se nunca carregou) e login, cadastro e entrada no produto continuam funcionando.
+
+| Variável | Descrição | Default |
+|:---|:---|:---|
+| `APPLICATION_CONFIG_SOURCE` | `database` ou `env`. Com `env` o banco é ignorado por completo: é o **modo de restauração** quando uma configuração ruim no banco precisa ser contornada | `database` |
+| `APPLICATION_CONFIG_REFRESH_SECONDS` | Intervalo (5..300) em que cada réplica recarrega o snapshot do banco. A réplica que recebe a escrita atualiza na hora; as demais só enxergam a mudança após até esse intervalo | `30` |
+| `EMAIL_ALLOWED_SENDER_DOMAINS` | Domínios permitidos em `fromAddress`, separados por vírgula. Em produção o domínio do remetente precisa estar na lista | vazio |
+| `ADMIN_MFA_REQUIRED` | Exige MFA nas rotas administrativas. Só aceita `false` fora de produção; em produção a API não sobe com `false` | `true` |
+
+### MFA do administrador
+
+Toda rota administrativa exige papel `ADMIN` **e** uma sessão que concluiu o login com MFA, indicada pelo claim `amr` (`["pwd","mfa"]`) do access token. Sem isso a resposta é 403 `MFA_REQUIRED`, inclusive nas rotas `/client-apps`. Tokens emitidos para uma organização ou produto **não** carregam `amr`: o administrador deve usar o token da sua própria sessão com MFA.
+
+### Rotas
+
+Prefixo `/authentication_api/api/v1`. Todas exigem `ADMIN` com MFA.
+
+| Método | Rota | Descrição |
+|:---|:---|:---|
+| `GET` | `/admin/applications` | Lista (banco e ambiente; cada item traz `source`) |
+| `POST` | `/admin/applications` | Cria (409 `APPLICATION_ALREADY_EXISTS` se já existir) |
+| `GET` | `/admin/applications/:id` | Detalhe |
+| `PATCH` | `/admin/applications/:id` | Edita (exige `If-Match`) |
+| `GET` | `/admin/applications/:id/history` | Histórico de auditoria |
+| `POST` | `/admin/applications/:id/email-preview` | Prévia do e-mail, com HTML escapado |
+| `GET` | `/admin/products` | Lista |
+| `POST` | `/admin/products` | Cria (409 `PRODUCT_ALREADY_EXISTS` se já existir) |
+| `GET` | `/admin/products/:id` | Detalhe |
+| `PATCH` | `/admin/products/:id` | Edita (exige `If-Match`) |
+| `GET` | `/admin/products/:id/history` | Histórico de auditoria |
+| `GET` | `/client-apps/:id` | Detalhe do cliente OAuth |
+| `PATCH` | `/client-apps/:id` | Edita o cliente (exige `If-Match`) |
+| `GET` | `/client-apps/:id/history` | Histórico do cliente (nunca contém segredo) |
+
+Observações:
+
+- `GET /admin/applications/:id` devolve 404 para aplicações que existem só no ambiente; a listagem as mostra com `source: "env"`. Para assumir uma aplicação do ambiente, crie-a por `POST` ou rode a importação (abaixo).
+- `redirectUrls` de clientes: `https`, ou `http` apenas em `127.0.0.1` ou `[::1]` (`localhost` não vale), sem fragmento e sem credenciais.
+- **Atenção:** alterar a `audience` de um produto muda a audience dos tokens de organização emitidos **depois** da alteração. Tokens já emitidos mantêm a audience antiga até expirar, e a API do produto precisa aceitar a nova.
+
+### Concorrência (ETag / If-Match)
+
+Todo recurso editável devolve `ETag: "<version>"` e `version` no corpo. O `PATCH` exige `If-Match: "<version>"`:
+
+- ausente ou malformado (inclusive `*`): 428 `PRECONDITION_REQUIRED`;
+- versão diferente da atual: 412 `VERSION_CONFLICT` (nada é sobrescrito; releia e tente de novo);
+- `PATCH` sem nenhuma mudança real não incrementa a versão e devolve o mesmo `ETag`.
+
+### Importação do ambiente
+
+```bash
+npm run config:import-env              # cria no banco o que só existe no ambiente
+npm run config:import-env -- --dry-run # apenas relata
+```
+
+Importa produtos (antes) e aplicações (`AUTH_PRODUCTS`, `AUTH_APPLICATIONS` e `AUTH_APP_URLS`; entradas legadas usam `APP_PRODUCT_NAME` e `EMAIL_FROM_ADDRESS`), com auditoria `system:import-env`. É idempotente e **nunca sobrescreve** o que já está no banco; imprime em JSON o que foi `created` e `skipped`.
 
 ---
 
