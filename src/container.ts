@@ -106,6 +106,7 @@ import { TestWebhookUseCase } from './application/use-cases/webhook/test-webhook
 import { AuthorizeUseCase } from './application/use-cases/oauth/authorize.use-case.js';
 import { GrantConsentUseCase } from './application/use-cases/oauth/grant-consent.use-case.js';
 import { TokenExchangeUseCase } from './application/use-cases/oauth/token-exchange.use-case.js';
+import { ClientCredentialsUseCase } from './application/use-cases/oauth/client-credentials.use-case.js';
 import { UserInfoUseCase } from './application/use-cases/oauth/userinfo.use-case.js';
 // Use Cases — MFA
 import { SetupMfaUseCase } from './application/use-cases/mfa/setup-mfa.use-case.js';
@@ -409,6 +410,7 @@ export function createContainer(env: Env): Container {
     secureTokenService,
     parseAccessTokenTtlSeconds(env.JWT_ACCESS_TOKEN_EXPIRY),
   );
+  const clientCredentialsUC = new ClientCredentialsUseCase(clientAppRepository, tokenManager, hasher);
   const userInfoUC = new UserInfoUseCase(userRepository);
 
   // MFA use cases
@@ -492,7 +494,7 @@ export function createContainer(env: Env): Container {
     deleteWebhookUC, getWebhookUC, listWebhookDeliveriesUC, testWebhookUC,
   );
   const oauthController = new OAuthController(
-    authorizeUC, grantConsentUC, tokenExchangeUC, userInfoUC,
+    authorizeUC, grantConsentUC, tokenExchangeUC, userInfoUC, clientCredentialsUC,
   );
   const mfaController = new MfaController(
     setupMfaUC, verifyMfaSetupUC, completeMfaLoginUC,

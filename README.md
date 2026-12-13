@@ -492,8 +492,23 @@ Cada login bem-sucedido cria uma sessão independente para o dispositivo/aplica�
 |:---|:---|:---|:---|
 | `GET` | `/oauth/authorize` | Authorization Endpoint (Geração de Code) | ✅ sessão Bearer interna |
 | `POST` | `/oauth/consent` | Salvar Consentimento de Scopes | ✅ sessão Bearer interna |
-| `POST` | `/oauth/token` | Token Endpoint (Troca de Code por JWT) | ❌ (Client Auth) |
+| `POST` | `/oauth/token` | Token Endpoint (`authorization_code` ou `client_credentials`) | ❌ (Client Auth) |
 | `GET/POST`| `/oauth/userinfo` | OIDC UserInfo Endpoint | ✅ access token OAuth |
+
+#### Grant `client_credentials` (clientes de serviço)
+
+Serviço-a-serviço, sem usuário: o token tem `tokenUse: "service"`, a audiência cadastrada no cliente (`billing-api`), escopos explícitos, nunca `org_id`, e não é aceito nas rotas de usuário. Sem refresh token nem `id_token`; a resposta traz `Cache-Control: no-store`.
+
+```bash
+curl -X POST https://<auth-host>/oauth/token \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"grant_type":"client_credentials","scope":"billing:read:vetorthoplan"}'
+```
+
+O corpo é JSON (`grant_type=client_credentials`, `scope=billing:read:vetorthoplan`); `client_id`/`client_secret` no corpo só valem se o cliente foi cadastrado com `client_secret_post`. Sem `scope`, vale todo o conjunto cadastrado. O endpoint tem rate limit de 30 req/min por IP.
+
+Clientes de serviço são cadastrados por um `ADMIN` global com `grantTypes: ["client_credentials"]`, `serviceAudience: "billing-api"` e `scopes: ["billing:read:vetorthoplan"]`; o cliente da API clínica se chama `orthovetia_backend`.
 
 ### Outros
 

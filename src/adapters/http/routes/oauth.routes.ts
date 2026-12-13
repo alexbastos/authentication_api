@@ -3,6 +3,7 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type { OAuthController } from '../controllers/oauth.controller.js';
 import { Type } from '@sinclair/typebox';
+import { strictBodyValidatorCompiler } from '../strict-validator.js';
 
 export function registerOAuthRoutes(
   app: FastifyInstance,
@@ -65,24 +66,36 @@ export function registerOAuthRoutes(
   app.route({
     method: 'POST',
     url: '/oauth/token',
-    // Not protected by user auth middleware. Client auth happens inside the controller.
+    // Not protected by user auth middleware. Client auth happens inside the use cases.
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    // The app-wide Ajv strips unknown fields, which would let a union branch accept extras.
+    validatorCompiler: strictBodyValidatorCompiler,
     schema: {
       tags: ['OAuth'],
       summary: 'OAuth 2.0 Token Endpoint',
-      body: Type.Object({
-        grant_type: Type.Literal('authorization_code'),
-        code: Type.String({ minLength: 1 }),
-        redirect_uri: Type.String({ format: 'uri' }),
-        client_id: Type.Optional(Type.String()),
-        client_secret: Type.Optional(Type.String()),
-        code_verifier: Type.String({ minLength: 43, maxLength: 128, pattern: '^[A-Za-z0-9._~-]+$' }),
-      }, { additionalProperties: false }),
+      body: Type.Union([
+        Type.Object({
+          grant_type: Type.Literal('authorization_code'),
+          code: Type.String({ minLength: 1 }),
+          redirect_uri: Type.String({ format: 'uri' }),
+          client_id: Type.Optional(Type.String()),
+          client_secret: Type.Optional(Type.String()),
+          code_verifier: Type.String({ minLength: 43, maxLength: 128, pattern: '^[A-Za-z0-9._~-]+$' }),
+        }, { additionalProperties: false }),
+        Type.Object({
+          grant_type: Type.Literal('client_credentials'),
+          client_id: Type.Optional(Type.String({ maxLength: 100 })),
+          client_secret: Type.Optional(Type.String({ maxLength: 200 })),
+          scope: Type.Optional(Type.String({ maxLength: 1000 })),
+        }, { additionalProperties: false }),
+      ]),
       response: {
         200: Type.Object({
           access_token: Type.String(),
           token_type: Type.Literal('Bearer'),
           expires_in: Type.Number(),
           id_token: Type.Optional(Type.String()),
+          scope: Type.Optional(Type.String()),
         }),
         400: Type.Object({ error: Type.String(), code: Type.String(), message: Type.String() }),
         401: Type.Object({ error: Type.String(), code: Type.String(), message: Type.String() }),

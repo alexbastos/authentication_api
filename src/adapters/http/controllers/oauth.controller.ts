@@ -4,7 +4,9 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { AuthorizeUseCase } from '../../../application/use-cases/oauth/authorize.use-case.js';
 import type { GrantConsentUseCase } from '../../../application/use-cases/oauth/grant-consent.use-case.js';
 import type { TokenExchangeUseCase } from '../../../application/use-cases/oauth/token-exchange.use-case.js';
+import type { ClientCredentialsUseCase } from '../../../application/use-cases/oauth/client-credentials.use-case.js';
 import type { UserInfoUseCase } from '../../../application/use-cases/oauth/userinfo.use-case.js';
+import { InvalidOAuthClientError } from '../../../domain/errors/domain-errors.js';
 
 export class OAuthController {
   constructor(
@@ -12,6 +14,7 @@ export class OAuthController {
     private readonly grantConsentUC: GrantConsentUseCase,
     private readonly tokenExchangeUC: TokenExchangeUseCase,
     private readonly userInfoUC: UserInfoUseCase,
+    private readonly clientCredentialsUC: ClientCredentialsUseCase,
   ) {}
 
   async authorize(request: FastifyRequest<any>, reply: FastifyReply) {
@@ -64,7 +67,7 @@ export class OAuthController {
   }
 
   async token(request: FastifyRequest<any>, reply: FastifyReply) {
-    const { grant_type, code, redirect_uri, client_id, client_secret, code_verifier } = request.body as any;
+    const { grant_type, code, redirect_uri, client_id, client_secret, code_verifier, scope } = request.body as any;
     const authorization = request.headers.authorization;
     let basicCredentials: { clientId: string; clientSecret: string } | undefined;
 
@@ -84,6 +87,29 @@ export class OAuthController {
 
     if (basicCredentials && client_secret) {
       return reply.status(400).send({ error: 'invalid_request', code: 'INVALID_GRANT', message: 'Use only one client authentication method' });
+    }
+
+    if (grant_type === 'client_credentials') {
+      if (basicCredentials && client_id && client_id !== basicCredentials.clientId) {
+        throw new InvalidOAuthClientError();
+      }
+      const serviceClientId = basicCredentials?.clientId ?? client_id ?? '';
+      const serviceResult = await this.clientCredentialsUC.execute({
+        clientId: serviceClientId,
+        clientSecret: basicCredentials?.clientSecret ?? client_secret,
+        clientAuthMethod: basicCredentials ? 'basic' : client_secret ? 'post' : 'none',
+        scope,
+      });
+      request.log.info(
+        {
+          clientId: serviceClientId,
+          scopes: serviceResult.scope.split(' '),
+        },
+        'oauth_client_credentials_issued',
+      );
+      reply.header('Cache-Control', 'no-store');
+      reply.header('Pragma', 'no-cache');
+      return reply.status(200).send(serviceResult);
     }
 
     const resolvedClientId = basicCredentials?.clientId ?? client_id;

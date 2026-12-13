@@ -11,7 +11,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluído · `[!]` bloqu
 | E2. Onboarding global | `authentication_api` | [Plano E1–E2](../../docs/superpowers/plans/2026-12-11-etapas-1-2-email-multicliente-e-onboarding.md) | `[ ]` |
 | E3. Entrada no produto | `authentication_api` | [Plano E3](../../docs/superpowers/plans/2026-12-12-etapa-3-entrada-no-produto.md) | `[~]` |
 | E4. Serviço de cobrança | `billing_api` (novo) | [Plano E4](../../docs/superpowers/plans/2026-12-12-etapa-4-servico-de-cobranca.md) | `[~]` |
-| E5. Acesso comercial na API do produto | API clínica | escrever após contrato E4 | `[ ]` |
+| E5. Acesso comercial na API do produto | API clínica | [Plano E5](../../docs/superpowers/plans/2026-12-12-etapa-5-acesso-comercial.md) | `[~]` |
 | E6. Painel e segundo software | `authentication_api` + painel | escrever após E3 | `[ ]` |
 | E7. Piloto e expansão | todos | runbook do piloto | `[ ]` |
 
@@ -183,7 +183,7 @@ Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de sp
 
 ## E5. Acesso comercial na API do produto
 
-- [ ] Cliente da cobrança com `client_credentials` e escopo `billing:read:<produto>`
+- [x] Cliente da cobrança com `client_credentials` e escopo `billing:read:<produto>`
 - [ ] Cache local/Redis com TTL de 5 min e invalidação por evento
 - [ ] Modo observação: registra a decisão, não bloqueia; métrica "bloquearia"
 - [ ] Indisponibilidade da cobrança → mantém o último período pago confirmado
