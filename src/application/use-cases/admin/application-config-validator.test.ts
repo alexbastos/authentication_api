@@ -37,4 +37,20 @@ describe("validateApplicationConfig", () => {
 		const ctx = { ...dev, productExists: (id: string) => id === "known" };
 		expect(validateApplicationConfig({ products: ["known", "nope"] }, ctx)).toHaveLength(1);
 	});
+
+	it("app_url_with_query_rejected", () => {
+		expect(validateApplicationConfig({ appUrl: "https://app.example.com/?a=1" }, prod)).toHaveLength(1);
+		expect(validateApplicationConfig({ appUrl: "https://app.example.com/path" }, prod)).toEqual([]);
+	});
+	it("from_address_with_crlf_rejected", () => {
+		for (const v of ["a@b.com\r\nBcc: x@y.com", "a@b.com\n", "a b@c.com", "a@b.com, c@d.com"]) {
+			expect(validateApplicationConfig({ fromAddress: v }, dev)).toHaveLength(1);
+		}
+	});
+	it("from_address_without_domain_dot_rejected", () => {
+		for (const v of ["a@localhost", "@b.com", "a@", "a@@b.com", "a@b..com", "plain"]) {
+			expect(validateApplicationConfig({ fromAddress: v }, dev)).toHaveLength(1);
+		}
+		expect(validateApplicationConfig({ fromAddress: "no-reply@app.example.com" }, dev)).toEqual([]);
+	});
 });

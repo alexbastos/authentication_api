@@ -17,7 +17,7 @@ export const CreateApplicationBodySchema = Type.Object(
     applicationId: Type.String({ pattern: ID_PATTERN }),
     appUrl: Type.String({ minLength: 1, maxLength: 2048 }),
     productName: Type.String({ minLength: 1, maxLength: 100 }),
-    fromAddress: Type.String({ minLength: 3, maxLength: 320 }),
+    fromAddress: Type.String({ minLength: 3, maxLength: 254 }),
     logoUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
     products: ProductIds,
     clientAppId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
@@ -30,7 +30,7 @@ export const UpdateApplicationBodySchema = Type.Object(
   {
     appUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
     productName: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
-    fromAddress: Type.Optional(Type.String({ minLength: 3, maxLength: 320 })),
+    fromAddress: Type.Optional(Type.String({ minLength: 3, maxLength: 254 })),
     logoUrl: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 2048 }), Type.Null()])),
     products: Type.Optional(ProductIds),
     clientAppId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()])),
@@ -53,7 +53,7 @@ export const EmailPreviewBodySchema = Type.Object(
         {
           appUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
           productName: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
-          fromAddress: Type.Optional(Type.String({ minLength: 3, maxLength: 320 })),
+          fromAddress: Type.Optional(Type.String({ minLength: 3, maxLength: 254 })),
           logoUrl: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 2048 }), Type.Null()])),
           products: Type.Optional(ProductIds),
           clientAppId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()])),

@@ -27,10 +27,25 @@ export function validateUrl(
   }
   if (url.username || url.password) return `${label} must not contain credentials`;
   if (url.hash) return `${label} must not contain a fragment`;
+  if (label === 'appUrl' && url.search) return `${label} must not contain a query string`;
   if (url.protocol === 'https:') return null;
   const localHttp = url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
   if (localHttp && opts.allowLocalHttp && !opts.production) return null;
   return `${label} must use https`;
+}
+
+const CONTROL_OR_SPACE = /[\s\u0000-\u001f\u007f]/;
+
+/** Strict addr-spec check: single `@`, no whitespace/control chars, dotted domain, max 254. */
+export function validateEmailAddress(label: string, value: string): string | null {
+  const invalid = `${label} is not a valid email address`;
+  if (value.length > 254 || CONTROL_OR_SPACE.test(value)) return invalid;
+  const parts = value.split('@');
+  if (parts.length !== 2) return invalid;
+  const [local, domain] = parts;
+  if (!local || !domain || !domain.includes('.')) return invalid;
+  if (domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) return invalid;
+  return null;
 }
 
 export function validateApplicationConfig(input: ApplicationConfigInput, ctx: ValidationContext): string[] {
@@ -41,6 +56,10 @@ export function validateApplicationConfig(input: ApplicationConfigInput, ctx: Va
   }
   if (input.logoUrl !== undefined && input.logoUrl !== null) {
     const e = validateUrl('logoUrl', input.logoUrl, { production: ctx.production, allowLocalHttp: false });
+    if (e) errors.push(e);
+  }
+  if (input.fromAddress !== undefined) {
+    const e = validateEmailAddress('fromAddress', input.fromAddress);
     if (e) errors.push(e);
   }
   if (input.fromAddress !== undefined && ctx.production) {

@@ -149,6 +149,13 @@ describe("admin applications API", () => {
 		expect(events[0]?.actorId).toBe("admin-1");
 	});
 
+	it("from_address_255_chars_400_not_500", async () => {
+		const long = `${"a".repeat(255 - "@example.com".length)}@example.com`;
+		expect(long).toHaveLength(255);
+		const res = await create({ ...validBody, fromAddress: long });
+		expect(res.statusCode).toBe(400);
+	});
+
 	it("create_duplicate_409", async () => {
 		await create();
 		const res = await create();
