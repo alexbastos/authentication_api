@@ -10,6 +10,7 @@ import {
   HistoryQuerySchema,
   UpdateApplicationBodySchema,
 } from '../schemas/admin-application.schema.js';
+import { strictBodyValidatorCompiler } from '../strict-validator.js';
 import { ErrorResponseSchema } from '../schemas/auth.schema.js';
 
 const BASE = '/authentication_api/api/v1/admin/applications';
@@ -62,6 +63,7 @@ export function registerAdminApplicationRoutes(
     url: BASE,
     preHandler,
     config: MUTATION_RATE_LIMIT,
+    validatorCompiler: strictBodyValidatorCompiler,
     schema: {
       tags: ['Admin Applications'],
       summary: 'Create an application (Admin + MFA)',
@@ -77,6 +79,7 @@ export function registerAdminApplicationRoutes(
     url: `${BASE}/:applicationId`,
     preHandler,
     config: MUTATION_RATE_LIMIT,
+    validatorCompiler: strictBodyValidatorCompiler,
     schema: {
       tags: ['Admin Applications'],
       summary: 'Update an application; requires If-Match (Admin + MFA)',

@@ -196,10 +196,41 @@ describe("admin applications API", () => {
 		expect(res.json().code).toBe("APPLICATION_NOT_FOUND");
 	});
 
-	it("patch_rejects_empty_body_and_unknown_fields_400", async () => {
+	it("patch_with_valid_field_plus_unknown_field_400", async () => {
+		await create();
+		const res = await patch("captagov", { productName: "X", grantTypes: ["x"] }, '"1"');
+		expect(res.statusCode).toBe(400);
+		const got = await app.inject({ method: "GET", url: `${BASE}/captagov` });
+		expect(got.headers.etag).toBe('"1"');
+		expect(got.json().productName).toBe("CaptaGov");
+	});
+
+	it("patch_rejects_empty_body_and_applicationId_400", async () => {
 		await create();
 		expect((await patch("captagov", {}, '"1"')).statusCode).toBe(400);
 		expect((await patch("captagov", { applicationId: "x" }, '"1"')).statusCode).toBe(400);
+	});
+
+	it("post_with_unknown_field_400", async () => {
+		expect((await create({ ...validBody, grantTypes: ["x"] })).statusCode).toBe(400);
+		expect(rows.size).toBe(0);
+	});
+
+	it("noop_patch_keeps_version_and_writes_no_audit", async () => {
+		await create();
+		const res = await patch("captagov", { productName: "CaptaGov" }, '"1"');
+		expect(res.statusCode).toBe(200);
+		expect(res.headers.etag).toBe('"1"');
+		expect(rows.get("captagov")?.version).toBe(1);
+		expect(events).toHaveLength(1);
+	});
+
+	it("noop_patch_with_stale_if_match_412", async () => {
+		await create();
+		await patch("captagov", { productName: "B" }, '"1"');
+		const res = await patch("captagov", { productName: "B" }, '"1"');
+		expect(res.statusCode).toBe(412);
+		expect(res.json().code).toBe("VERSION_CONFLICT");
 	});
 
 	it("invalid_application_id_400", async () => {

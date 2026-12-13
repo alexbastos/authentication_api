@@ -14,13 +14,21 @@ import type {
   ProductConfig,
   ProductConfigPatch,
 } from '../../../domain/entities/index.js';
-import { ConfigAlreadyExistsError, ConfigNotFoundError, VersionConflictError } from '../../../domain/errors/index.js';
+import { ConfigAlreadyExistsError, ConfigNotFoundError, InvalidApplicationConfigError, VersionConflictError } from '../../../domain/errors/index.js';
 import { writeAuditEvent } from './admin-audit.writer.js';
 
 const MAX_AUDIT_LIMIT = 100;
+const CLIENT_APP_LINKED_MESSAGE = 'client app already linked to another application';
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+}
+
+function isClientAppConflict(err: unknown): boolean {
+  if (!isUniqueViolation(err)) return false;
+  const target = (err as Prisma.PrismaClientKnownRequestError).meta?.target;
+  const fields = Array.isArray(target) ? target.map(String) : typeof target === 'string' ? [target] : [];
+  return fields.some((f) => f.includes('client_app_id') || f.includes('clientAppId'));
 }
 
 function toApplication(row: {
@@ -88,6 +96,7 @@ export class PrismaAdminConfigRepository implements IAdminConfigRepository {
         return toApplication(row);
       });
     } catch (err) {
+      if (isClientAppConflict(err)) throw new InvalidApplicationConfigError(CLIENT_APP_LINKED_MESSAGE);
       if (isUniqueViolation(err)) throw new ConfigAlreadyExistsError('application', cfg.applicationId);
       throw err;
     }
@@ -99,20 +108,25 @@ export class PrismaAdminConfigRepository implements IAdminConfigRepository {
     patch: ApplicationConfigPatch,
     audit: AuditInput,
   ): Promise<ApplicationConfig> {
-    return this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.applicationConfig.updateMany({
-        where: { applicationId: id, version: expectedVersion },
-        data: { ...dropUndefined(patch), version: { increment: 1 }, updatedBy: audit.actorId },
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.applicationConfig.updateMany({
+          where: { applicationId: id, version: expectedVersion },
+          data: { ...dropUndefined(patch), version: { increment: 1 }, updatedBy: audit.actorId },
+        });
+        if (count === 0) {
+          const exists = await tx.applicationConfig.findUnique({ where: { applicationId: id }, select: { applicationId: true } });
+          if (!exists) throw new ConfigNotFoundError('application', id);
+          throw new VersionConflictError();
+        }
+        const row = await tx.applicationConfig.findUniqueOrThrow({ where: { applicationId: id } });
+        await writeAuditEvent(tx, { ...audit, targetType: 'application', targetId: id });
+        return toApplication(row);
       });
-      if (count === 0) {
-        const exists = await tx.applicationConfig.findUnique({ where: { applicationId: id }, select: { applicationId: true } });
-        if (!exists) throw new ConfigNotFoundError('application', id);
-        throw new VersionConflictError();
-      }
-      const row = await tx.applicationConfig.findUniqueOrThrow({ where: { applicationId: id } });
-      await writeAuditEvent(tx, { ...audit, targetType: 'application', targetId: id });
-      return toApplication(row);
-    });
+    } catch (err) {
+      if (isClientAppConflict(err)) throw new InvalidApplicationConfigError(CLIENT_APP_LINKED_MESSAGE);
+      throw err;
+    }
   }
 
   async listProducts(): Promise<ProductConfig[]> {
