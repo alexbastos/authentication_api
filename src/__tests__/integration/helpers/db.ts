@@ -13,6 +13,9 @@ export function testPrisma(): PrismaClient {
 }
 
 const TABLES = [
+  'admin_audit_events',
+  'application_configs',
+  'product_configs',
   'organization_products',
   'user_consents',
   'organization_members',

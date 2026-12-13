@@ -470,3 +470,41 @@ export class ProductTermsNotAcceptedError extends DomainError {
     super('The terms of this product must be accepted', 'PRODUCT_TERMS_NOT_ACCEPTED');
   }
 }
+
+// ─── Admin Configuration Errors ─────────────────────────────────────────
+
+export type ConfigTargetType = 'application' | 'product' | 'client_app';
+
+const NOT_FOUND_CODES: Record<ConfigTargetType, string> = {
+  application: 'APPLICATION_NOT_FOUND',
+  product: 'PRODUCT_NOT_FOUND',
+  client_app: 'CLIENT_APP_NOT_FOUND',
+};
+
+export class ConfigNotFoundError extends DomainError {
+  constructor(
+    public readonly targetType: ConfigTargetType,
+    id: string,
+  ) {
+    super(`${targetType} not found: ${id}`, NOT_FOUND_CODES[targetType]);
+  }
+}
+
+export class ConfigAlreadyExistsError extends DomainError {
+  constructor(
+    public readonly targetType: 'application' | 'product',
+    id: string,
+  ) {
+    super(
+      `${targetType} already exists: ${id}`,
+      targetType === 'application' ? 'APPLICATION_ALREADY_EXISTS' : 'PRODUCT_ALREADY_EXISTS',
+    );
+  }
+}
+
+export class VersionConflictError extends DomainError {
+  readonly statusCode = 412;
+  constructor() {
+    super('The resource was modified by someone else; reload and retry', 'VERSION_CONFLICT');
+  }
+}

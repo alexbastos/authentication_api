@@ -150,9 +150,56 @@ model ClientApp {
   scopes           String[]  @default(["openid", "profile", "email"])
   tokenEndpointAuth String   @default("client_secret_post") @map("token_endpoint_auth") @db.VarChar(50)
   serviceAudience   String?  @map("service_audience") @db.VarChar(100)
+  version           Int      @default(1) @map("version")
+
+  applicationConfig ApplicationConfig?
 
   @@index([clientId])
   @@map("client_apps")
+}
+
+model ApplicationConfig {
+  applicationId String   @id @map("application_id") @db.VarChar(80)
+  clientAppId   String?  @unique @map("client_app_id")
+  appUrl        String   @map("app_url") @db.VarChar(2048)
+  productName   String   @map("product_name") @db.VarChar(100)
+  fromAddress   String   @map("from_address") @db.VarChar(254)
+  logoUrl       String?  @map("logo_url") @db.VarChar(2048)
+  products      String[]
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  updatedBy     String   @map("updated_by") @db.VarChar(100)
+
+  clientApp ClientApp? @relation(fields: [clientAppId], references: [id], onDelete: SetNull)
+
+  @@map("application_configs")
+}
+
+model ProductConfig {
+  productId    String   @id @map("product_id") @db.VarChar(80)
+  audience     String   @db.VarChar(255)
+  name         String   @db.VarChar(100)
+  termsVersion String?  @map("terms_version") @db.VarChar(20)
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  updatedBy    String   @map("updated_by") @db.VarChar(100)
+
+  @@map("product_configs")
+}
+
+model AdminAuditEvent {
+  id         String   @id @default(cuid())
+  actorId    String   @map("actor_id") @db.VarChar(100)
+  action     String   @db.VarChar(50)
+  targetType String   @map("target_type") @db.VarChar(30)
+  targetId   String   @map("target_id") @db.VarChar(100)
+  changes    Json
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([targetType, targetId, createdAt])
+  @@map("admin_audit_events")
 }
 
 model VerificationToken {

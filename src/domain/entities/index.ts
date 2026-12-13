@@ -21,3 +21,10 @@ export { MfaSecret } from './mfa-secret.entity.js';
 export type { MfaSecretProps } from './mfa-secret.entity.js';
 export { MfaRecoveryCode } from './mfa-recovery-code.entity.js';
 export type { MfaRecoveryCodeProps } from './mfa-recovery-code.entity.js';
+export type {
+  ApplicationConfig,
+  NewApplicationConfig,
+  ApplicationConfigPatch,
+} from './application-config.entity.js';
+export type { ProductConfig, NewProductConfig, ProductConfigPatch } from './product-config.entity.js';
+export type { AdminAuditEvent, AuditTargetType } from './admin-audit-event.entity.js';

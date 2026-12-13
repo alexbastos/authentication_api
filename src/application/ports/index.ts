@@ -9,3 +9,4 @@ export type { IGeoIpService } from './geo-ip.port.js';
 export type { IDataProtector } from './data-protector.port.js';
 export type { IAccountSecurityRepository } from './account-security.port.js';
 export type { IApplicationRegistry, ApplicationContext } from './application-registry.port.js';
+export type { IAdminConfigRepository, AuditInput } from './admin-config.repository.port.js';
