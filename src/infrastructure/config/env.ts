@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { isIP } from 'node:net';
+import { checkProductAudiences, MFA_CHALLENGE_AUDIENCE } from '../../domain/services/product-audience-rules.js';
 import { normalizePem } from '../security/jwt-key-source.js';
 
 const booleanFromString = z.preprocess((value) => {
@@ -308,26 +309,16 @@ const envSchema = z.object({
   {
     const products = env.AUTH_PRODUCTS ?? {};
     const productIds = Object.keys(products);
-    const reserved = new Set([env.JWT_AUDIENCE, 'mfa-challenge']);
-    const seen = new Set<string>();
-    for (const [productId, product] of Object.entries(products)) {
-      const audience = product?.audience;
-      if (typeof audience !== 'string') continue;
-      if (reserved.has(audience)) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['AUTH_PRODUCTS'],
-          message: `Product ${productId} uses a reserved audience`,
-        });
-      }
-      if (seen.has(audience)) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['AUTH_PRODUCTS'],
-          message: `Product ${productId} shares its audience with another product`,
-        });
-      }
-      seen.add(audience);
+    const reserved = new Set([env.JWT_AUDIENCE, MFA_CHALLENGE_AUDIENCE]);
+    const audienceEntries = Object.entries(products).flatMap(([id, product]) =>
+      typeof product?.audience === 'string' ? [{ id, audience: product.audience }] : [],
+    );
+    for (const message of checkProductAudiences(audienceEntries, {
+      jwtAudience: env.JWT_AUDIENCE,
+      defaultProductId: env.DEFAULT_PRODUCT_ID,
+      defaultAudience: env.VETORTHOPLAN_AUDIENCE,
+    })) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['AUTH_PRODUCTS'], message });
     }
     if (productIds.length === 0 && reserved.has(env.VETORTHOPLAN_AUDIENCE)) {
       context.addIssue({
@@ -341,15 +332,6 @@ const envSchema = z.object({
         code: z.ZodIssueCode.custom,
         path: ['AUTH_PRODUCTS'],
         message: 'AUTH_PRODUCTS must contain DEFAULT_PRODUCT_ID',
-      });
-    }
-    // Legacy (no productId) tokens use the default product audience; it must stay the one the VetOrthoPlan API accepts.
-    const defaultAudience = products[env.DEFAULT_PRODUCT_ID]?.audience;
-    if (productIds.length > 0 && typeof defaultAudience === 'string' && defaultAudience !== env.VETORTHOPLAN_AUDIENCE) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['AUTH_PRODUCTS'],
-        message: 'AUTH_PRODUCTS[DEFAULT_PRODUCT_ID].audience must equal VETORTHOPLAN_AUDIENCE',
       });
     }
     const known = new Set(productIds.length > 0 ? productIds : [env.DEFAULT_PRODUCT_ID]);

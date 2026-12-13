@@ -124,6 +124,9 @@ beforeAll(async () => {
 	registry = new LayeredProductRegistry(snapshot, envRegistry);
 	const deps: ProductConfigDeps = {
 		repo: fakeRepo as never,
+		jwtAudience: "jwt-aud",
+		defaultProductId: "envonly",
+		defaultAudience: "env-api",
 		envProducts: () => [envRegistry.resolve("envonly") as ProductContext],
 		refreshSnapshot: () => snapshot.refresh(),
 	};
@@ -393,5 +396,68 @@ describe("admin products API", () => {
 			expect(res.statusCode, `${call.method} ${call.url}`).toBe(403);
 			expect(res.json().code).toBe("MFA_REQUIRED");
 		}
+	});
+
+	describe("audience invariants", () => {
+		const row = (productId: string, audience: string): ProductConfig => ({
+			productId,
+			audience,
+			name: productId,
+			termsVersion: null,
+			version: 1,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			updatedBy: "seed",
+		});
+
+		it("create_product_with_jwt_audience_400", async () => {
+			const res = await create({ ...validBody, audience: "jwt-aud" });
+			expect(res.statusCode).toBe(400);
+			expect(res.json().code).toBe("INVALID_PRODUCT_CONFIG");
+			expect(rows.size).toBe(0);
+			expect(events).toHaveLength(0);
+		});
+
+		it("create_product_with_mfa_challenge_audience_400", async () => {
+			const res = await create({ ...validBody, audience: "mfa-challenge" });
+			expect(res.statusCode).toBe(400);
+			expect(res.json().code).toBe("INVALID_PRODUCT_CONFIG");
+			expect(rows.size).toBe(0);
+		});
+
+		it("create_product_duplicate_audience_400", async () => {
+			const res = await create({ ...validBody, audience: "env-api" });
+			expect(res.statusCode).toBe(400);
+			expect(res.json().code).toBe("INVALID_PRODUCT_CONFIG");
+			expect(rows.size).toBe(0);
+		});
+
+		it("patch_default_product_audience_400", async () => {
+			rows.set("envonly", row("envonly", "env-api"));
+			const res = await patch("envonly", { audience: "other-api" }, '"1"');
+			expect(res.statusCode).toBe(400);
+			expect(res.json().code).toBe("INVALID_PRODUCT_CONFIG");
+			expect(rows.get("envonly")?.audience).toBe("env-api");
+			expect(events).toHaveLength(0);
+		});
+
+		it("patch_product_to_other_products_audience_400", async () => {
+			rows.set("other", row("other", "other-api"));
+			const res = await patch("other", { audience: "env-api" }, '"1"');
+			expect(res.statusCode).toBe(400);
+			expect(rows.get("other")?.audience).toBe("other-api");
+			expect(events).toHaveLength(0);
+		});
+
+		it("patch_keeping_own_audience_ok", async () => {
+			rows.set("other", row("other", "other-api"));
+			const res = await patch(
+				"other",
+				{ audience: "other-api", name: "Renamed" },
+				'"1"',
+			);
+			expect(res.statusCode).toBe(200);
+			expect(rows.get("other")?.name).toBe("Renamed");
+		});
 	});
 });

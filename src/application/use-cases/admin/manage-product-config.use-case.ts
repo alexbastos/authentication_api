@@ -9,6 +9,10 @@ import {
 	InvalidProductConfigError,
 } from "../../../domain/errors/domain-errors.js";
 import { diffFields } from "../../../domain/services/config-diff.js";
+import {
+	checkProductAudiences,
+	type ProductAudienceContext,
+} from "../../../domain/services/product-audience-rules.js";
 import type { IAdminConfigRepository } from "../../ports/admin-config.repository.port.js";
 import type { ProductContext } from "../../ports/product-registry.port.js";
 import { planVersionedUpdate } from "./versioned-update.js";
@@ -19,7 +23,7 @@ export const PRODUCT_AUDIT_FIELDS = [
 	"termsVersion",
 ] as const satisfies readonly (keyof ProductConfig)[];
 
-export interface ProductConfigDeps {
+export interface ProductConfigDeps extends ProductAudienceContext {
 	repo: IAdminConfigRepository;
 	/** Entries known only to the environment (resolved through the env registry). */
 	envProducts: () => ProductContext[];
@@ -56,6 +60,26 @@ function validate(input: ProductConfigPatch): string[] {
 		errors.push("termsVersion must match [A-Za-z0-9._-]{1,20}");
 	}
 	return errors;
+}
+
+/**
+ * Effective products (env entries, overridden by database rows) with the candidate
+ * applied. Runs the same audience invariants the env layer enforces at boot.
+ */
+async function assertAudienceInvariants(
+	deps: ProductConfigDeps,
+	candidate: { productId: string; audience: string },
+): Promise<void> {
+	const effective = new Map<string, string>();
+	for (const e of deps.envProducts()) effective.set(e.id, e.audience);
+	for (const r of await deps.repo.listProducts())
+		effective.set(r.productId, r.audience);
+	effective.set(candidate.productId, candidate.audience);
+	const errors = checkProductAudiences(
+		[...effective].map(([id, audience]) => ({ id, audience })),
+		deps,
+	);
+	if (errors.length > 0) invalid(errors);
 }
 
 function invalid(messages: string[]): never {
@@ -111,6 +135,8 @@ export class CreateProductConfigUseCase {
 		const errors = validate(input);
 		if (errors.length > 0) invalid(errors);
 
+		await assertAudienceInvariants(this.deps, input);
+
 		const draft = {
 			productId: input.productId,
 			audience: input.audience,
@@ -143,6 +169,12 @@ export class UpdateProductConfigUseCase {
 
 		const errors = validate(patch);
 		if (errors.length > 0) invalid(errors);
+
+		if (patch.audience !== undefined)
+			await assertAudienceInvariants(this.deps, {
+				productId,
+				audience: patch.audience,
+			});
 
 		const changes = planVersionedUpdate(
 			before,

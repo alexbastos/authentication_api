@@ -558,6 +558,9 @@ export function createContainer(env: Env): Container {
   );
   const productConfigDeps: ProductConfigDeps = {
     repo: adminConfigRepository,
+    jwtAudience: env.JWT_AUDIENCE,
+    defaultProductId: env.DEFAULT_PRODUCT_ID,
+    defaultAudience: env.VETORTHOPLAN_AUDIENCE,
     envProducts: () =>
       [...new Set([...Object.keys(env.AUTH_PRODUCTS ?? {}), env.DEFAULT_PRODUCT_ID])]
         .map((id) => envProductRegistry.resolve(id))
