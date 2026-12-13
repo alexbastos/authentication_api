@@ -1,10 +1,11 @@
 import type { ApplicationConfig, ApplicationConfigPatch, NewApplicationConfig } from '../../../domain/entities/index.js';
 import type { AdminAuditEvent } from '../../../domain/entities/index.js';
 import type { IClientAppRepository } from '../../../domain/repositories/client-app.repository.js';
-import { ConfigNotFoundError, InvalidApplicationConfigError, VersionConflictError } from '../../../domain/errors/domain-errors.js';
+import { ConfigNotFoundError, InvalidApplicationConfigError } from '../../../domain/errors/domain-errors.js';
 import { diffFields } from '../../../domain/services/config-diff.js';
 import type { IAdminConfigRepository } from '../../ports/admin-config.repository.port.js';
 import type { ApplicationContext } from '../../ports/application-registry.port.js';
+import { planVersionedUpdate } from './versioned-update.js';
 import { validateApplicationConfig, type ValidationContext } from './application-config-validator.js';
 
 export const APPLICATION_AUDIT_FIELDS = [
@@ -134,9 +135,8 @@ export class UpdateApplicationConfigUseCase {
     if (patch.clientAppId) await checkClientApp(this.deps, patch.clientAppId, applicationId);
 
     const after = { ...before, ...patch, products: patch.products ? [...patch.products] : [...before.products] };
-    if (expectedVersion !== before.version) throw new VersionConflictError();
-    const changes = diffFields(before, after, APPLICATION_AUDIT_FIELDS);
-    if (Object.keys(changes).length === 0) return before;
+    const changes = planVersionedUpdate(before, after, expectedVersion, APPLICATION_AUDIT_FIELDS);
+    if (changes === null) return before;
     const updated = await this.deps.repo.updateApplication(applicationId, expectedVersion, patch, {
       actorId,
       action: 'application.updated',

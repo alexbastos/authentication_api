@@ -123,6 +123,7 @@ import { MfaChallengeService } from './application/services/mfa-challenge.servic
 import type { IProductRegistry } from './application/ports/product-registry.port.js';
 import { EnvProductRegistry } from './infrastructure/config/env-product-registry.js';
 import { AdminApplicationController } from './adapters/http/controllers/admin-application.controller.js';
+import { AdminProductController } from './adapters/http/controllers/admin-product.controller.js';
 import {
   ApplicationConfigHistoryUseCase,
   CreateApplicationConfigUseCase,
@@ -131,6 +132,14 @@ import {
   UpdateApplicationConfigUseCase,
   type ApplicationConfigDeps,
 } from './application/use-cases/admin/manage-application-config.use-case.js';
+import {
+  CreateProductConfigUseCase,
+  GetProductConfigUseCase,
+  ListProductConfigsUseCase,
+  ProductConfigHistoryUseCase,
+  UpdateProductConfigUseCase,
+  type ProductConfigDeps,
+} from './application/use-cases/admin/manage-product-config.use-case.js';
 import { PrismaAdminConfigRepository } from './infrastructure/database/repositories/prisma-admin-config.repository.js';
 import { ConfigSnapshotService } from './application/services/config-snapshot.service.js';
 import type { IAdminConfigRepository } from './application/ports/admin-config.repository.port.js';
@@ -165,6 +174,7 @@ export interface Container {
   userController: UserController;
   clientAppController: ClientAppController;
   adminApplicationController: AdminApplicationController;
+  adminProductController: AdminProductController;
   sessionController: SessionController;
   organizationController: OrganizationController;
   rbacController: RbacController;
@@ -291,12 +301,13 @@ export function createContainer(env: Env): Container {
     { error: (obj, msg) => console.error(JSON.stringify({ level: 'error', msg, ...obj })) },
     { enabled: env.APPLICATION_CONFIG_SOURCE === 'database' },
   );
-  const productRegistry = new LayeredProductRegistry(configSnapshot, new EnvProductRegistry({
+  const envProductRegistry = new EnvProductRegistry({
     products: env.AUTH_PRODUCTS,
     defaultProductId: env.DEFAULT_PRODUCT_ID,
     defaultAudience: env.VETORTHOPLAN_AUDIENCE,
     defaultName: env.APP_PRODUCT_NAME,
-  }));
+  });
+  const productRegistry = new LayeredProductRegistry(configSnapshot, envProductRegistry);
   const organizationProductRepository = new PrismaOrganizationProductRepository(prisma);
   const refreshTokenUC = new RefreshTokenUseCase(
     userRepository, refreshTokenRepository, tokenManager, env.JWT_REFRESH_TOKEN_EXPIRY_DAYS, sessionRepository, geoIpService, secureTokenService, orgRepository,
@@ -529,6 +540,21 @@ export function createContainer(env: Env): Container {
     new UpdateApplicationConfigUseCase(applicationConfigDeps),
     new ApplicationConfigHistoryUseCase(applicationConfigDeps),
   );
+  const productConfigDeps: ProductConfigDeps = {
+    repo: adminConfigRepository,
+    envProducts: () =>
+      [...new Set([...Object.keys(env.AUTH_PRODUCTS ?? {}), env.DEFAULT_PRODUCT_ID])]
+        .map((id) => envProductRegistry.resolve(id))
+        .filter((p): p is NonNullable<typeof p> => p !== null),
+    refreshSnapshot: () => configSnapshot.refresh().catch(() => undefined),
+  };
+  const adminProductController = new AdminProductController(
+    new ListProductConfigsUseCase(productConfigDeps),
+    new GetProductConfigUseCase(productConfigDeps),
+    new CreateProductConfigUseCase(productConfigDeps),
+    new UpdateProductConfigUseCase(productConfigDeps),
+    new ProductConfigHistoryUseCase(productConfigDeps),
+  );
   const sessionController = new SessionController(
     listSessionsUC, revokeSessionUC, getLoginHistoryUC,
     linkSocialAccountUC, unlinkSocialAccountUC,
@@ -575,6 +601,7 @@ export function createContainer(env: Env): Container {
     userController,
     clientAppController,
     adminApplicationController,
+    adminProductController,
     sessionController,
     organizationController,
     rbacController,

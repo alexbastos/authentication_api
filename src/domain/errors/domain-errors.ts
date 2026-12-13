@@ -515,6 +515,12 @@ export class InvalidApplicationConfigError extends DomainError {
   }
 }
 
+export class InvalidProductConfigError extends DomainError {
+  constructor(message: string) {
+    super(message, 'INVALID_PRODUCT_CONFIG');
+  }
+}
+
 export class PreconditionRequiredError extends DomainError {
   constructor() {
     super('A valid If-Match header is required', 'PRECONDITION_REQUIRED');

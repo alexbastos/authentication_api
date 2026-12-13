@@ -21,6 +21,7 @@ import { registerWebhookRoutes } from './adapters/http/routes/webhook.routes.js'
 import { registerOAuthRoutes } from './adapters/http/routes/oauth.routes.js';
 import { registerMfaRoutes } from './adapters/http/routes/mfa.routes.js';
 import { registerAdminApplicationRoutes } from './adapters/http/routes/admin-application.routes.js';
+import { registerAdminProductRoutes } from './adapters/http/routes/admin-product.routes.js';
 import { registerOnboardingRoutes } from './adapters/http/routes/onboarding.routes.js';
 import { DomainError } from './domain/errors/domain-errors.js';
 import fs from 'node:fs';
@@ -375,6 +376,7 @@ Authorization: Bearer <access_token>
   registerUserRoutes(app, container.userController, container.authMiddleware);
   registerClientAppRoutes(app, container.clientAppController, container.authMiddleware, container.mfaRequiredMiddleware);
   registerAdminApplicationRoutes(app, container.adminApplicationController, container.authMiddleware, container.mfaRequiredMiddleware);
+  registerAdminProductRoutes(app, container.adminProductController, container.authMiddleware, container.mfaRequiredMiddleware);
   registerSessionRoutes(app, container.sessionController, container.authMiddleware);
   registerOrganizationRoutes(app, container.organizationController, container.authMiddleware);
   registerRbacRoutes(app, container.rbacController, container.authMiddleware);
