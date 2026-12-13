@@ -20,8 +20,34 @@ export class ConfigSnapshotService {
     private readonly options: { enabled: boolean },
   ) {}
 
-  async refresh(): Promise<void> {
-    if (!this.options.enabled) return;
+  private current: Promise<void> | null = null;
+  private queued: Promise<void> | null = null;
+
+  /**
+   * Serialized: a call made while a load is in flight queues exactly one rerun that
+   * starts after it, so the resulting snapshot reflects the DB at or after the call
+   * and an older load can never overwrite a newer one.
+   */
+  refresh(): Promise<void> {
+    if (!this.options.enabled) return Promise.resolve();
+    if (this.queued) return this.queued;
+    const prev = this.current;
+    if (!prev) return this.startLoad();
+    this.queued = prev.then(() => {
+      this.queued = null;
+      return this.startLoad();
+    });
+    return this.queued;
+  }
+
+  private startLoad(): Promise<void> {
+    this.current = this.load().finally(() => {
+      this.current = null;
+    });
+    return this.current;
+  }
+
+  private async load(): Promise<void> {
     try {
       const [apps, prods] = await Promise.all([this.repo.listApplications(), this.repo.listProducts()]);
       this.apps = new Map(apps.map((a) => [a.applicationId, a]));
@@ -40,6 +66,7 @@ export class ConfigSnapshotService {
   startPeriodicRefresh(intervalSeconds: number): () => void {
     if (!this.options.enabled) return () => undefined;
     const timer = setInterval(() => {
+      if (this.current) return;
       void this.refresh();
     }, intervalSeconds * 1000);
     timer.unref();

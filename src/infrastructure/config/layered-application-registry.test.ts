@@ -61,6 +61,12 @@ describe("LayeredApplicationRegistry", () => {
 		expect(reg.resolve()?.id).toBeNull();
 	});
 
+	it("db_only_id_resolves_and_is_known", async () => {
+		const { reg } = await build({ apps: [dbApp("dbonly")] });
+		expect(reg.resolve("dbonly")?.productName).toBe("DB");
+		expect(reg.isKnown("dbonly")).toBe(true);
+	});
+
 	it("legacy_url_still_resolves", async () => {
 		const { reg } = await build({ apps: [dbApp("other")] });
 		expect(reg.resolve("legacy")?.appUrl).toBe("https://legacy.example");

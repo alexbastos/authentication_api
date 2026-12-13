@@ -85,4 +85,44 @@ describe("ConfigSnapshotService", () => {
 		await vi.advanceTimersByTimeAsync(10_000);
 		expect(repo.listApplications).toHaveBeenCalledTimes(2);
 	});
+
+	it("concurrent_refresh_never_overwrites_with_older_data", async () => {
+		let releaseOld: (v: ApplicationConfig[]) => void = () => undefined;
+		const repo = {
+			listApplications: vi
+				.fn()
+				.mockImplementationOnce(() => new Promise<ApplicationConfig[]>((r) => { releaseOld = r; }))
+				.mockResolvedValue([app("new")]),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const s = new ConfigSnapshotService(repo, { error: vi.fn() }, { enabled: true });
+		const first = s.refresh();
+		const second = s.refresh();
+		await Promise.resolve();
+		releaseOld([app("old")]);
+		await Promise.all([first, second]);
+		expect(s.applications().has("new")).toBe(true);
+		expect(s.applications().has("old")).toBe(false);
+	});
+
+	it("periodic_tick_skips_while_refresh_in_flight", async () => {
+		vi.useFakeTimers();
+		let release: (v: ApplicationConfig[]) => void = () => undefined;
+		const repo = {
+			listApplications: vi
+				.fn()
+				.mockImplementation(() => new Promise<ApplicationConfig[]>((r) => { release = r; })),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const s = new ConfigSnapshotService(repo, { error: vi.fn() }, { enabled: true });
+		const stop = s.startPeriodicRefresh(5);
+		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.advanceTimersByTimeAsync(5_000);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(repo.listApplications).toHaveBeenCalledTimes(1);
+		release([]);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(repo.listApplications).toHaveBeenCalledTimes(2);
+		stop();
+	});
 });

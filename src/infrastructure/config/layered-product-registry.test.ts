@@ -48,6 +48,16 @@ describe("LayeredProductRegistry", () => {
 		expect(reg.resolve("other")?.audience).toBe("other-env");
 	});
 
+	it("db_only_product_resolves", async () => {
+		const reg = await build([dbProduct("dbonly", "db-aud")]);
+		expect(reg.resolve("dbonly")).toEqual({
+			id: "dbonly",
+			audience: "db-aud",
+			name: "DB dbonly",
+			termsVersion: null,
+		});
+	});
+
 	it("default product falls back to env when absent in db", async () => {
 		const reg = await build([dbProduct("other", "o-db")]);
 		expect(reg.defaultProduct().audience).toBe("vet-env");
