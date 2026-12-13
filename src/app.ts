@@ -441,6 +441,7 @@ Authorization: Bearer <access_token>
         INVALID_REDIRECT_URI: 400,
         INVALID_CODE_CHALLENGE: 400,
         INVALID_SCOPE: 400,
+        INVALID_SERVICE_CLIENT: 400,
         CONSENT_REQUIRED: 403,
         INVALID_GRANT: 400,
         INVALID_CLIENT: 401,

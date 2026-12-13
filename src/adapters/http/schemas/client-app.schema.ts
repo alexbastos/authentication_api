@@ -5,12 +5,15 @@ import { Type, Static } from '@sinclair/typebox';
 export const RegisterClientAppBodySchema = Type.Object({
   name: Type.String({ minLength: 2, maxLength: 100, description: 'Application name' }),
   redirectUrls: Type.Array(Type.String({ format: 'uri' }), {
-    minItems: 1,
-    description: 'Allowed redirect URLs',
+    description: 'Allowed redirect URLs (empty only for service clients)',
   }),
-  grantTypes: Type.Optional(Type.Array(Type.Literal('authorization_code'), { description: 'Supported OAuth grant type' })),
+  grantTypes: Type.Optional(Type.Array(
+    Type.Union([Type.Literal('authorization_code'), Type.Literal('client_credentials')]),
+    { description: 'Supported OAuth grant types' },
+  )),
   scopes: Type.Optional(Type.Array(Type.String(), { description: 'Allowed OAuth scopes' })),
   tokenEndpointAuth: Type.Optional(Type.String({ enum: ['client_secret_basic', 'client_secret_post', 'none'] })),
+  serviceAudience: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: 'Audience of the service token (client_credentials only)' })),
 }, { additionalProperties: false });
 export type RegisterClientAppBody = Static<typeof RegisterClientAppBodySchema>;
 
@@ -24,6 +27,7 @@ export const ClientAppResponseSchema = Type.Object({
   grantTypes: Type.Array(Type.String()),
   scopes: Type.Array(Type.String()),
   tokenEndpointAuth: Type.String(),
+  serviceAudience: Type.Union([Type.String(), Type.Null()]),
   createdAt: Type.String({ format: 'date-time' }),
 });
 

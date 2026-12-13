@@ -18,6 +18,7 @@ export class ClientAppController {
       grantTypes: request.body.grantTypes,
       scopes: request.body.scopes,
       tokenEndpointAuth: request.body.tokenEndpointAuth,
+      serviceAudience: request.body.serviceAudience,
       requesterRole: request.user!.role,
     });
 

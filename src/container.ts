@@ -322,7 +322,9 @@ export function createContainer(env: Env): Container {
   const listUsersUC = new ListUsersUseCase(userRepository);
   const uploadAvatarUC = new UploadAvatarUseCase(userRepository, storageService);
   const deleteAvatarUC = new DeleteAvatarUseCase(userRepository, storageService);
-  const registerClientAppUC = new RegisterClientAppUseCase(clientAppRepository, hasher);
+  const registerClientAppUC = new RegisterClientAppUseCase(
+    clientAppRepository, hasher, env.SERVICE_TOKEN_AUDIENCES, env.JWT_AUDIENCE,
+  );
   const listClientAppsUC = new ListClientAppsUseCase(clientAppRepository);
 
   // Session use cases

@@ -20,6 +20,7 @@ export class PrismaClientAppRepository implements IClientAppRepository {
         grantTypes: data.grantTypes,
         scopes: data.scopes,
         tokenEndpointAuth: data.tokenEndpointAuth,
+        serviceAudience: data.serviceAudience ?? null,
       },
     });
 
@@ -72,6 +73,7 @@ export class PrismaClientAppRepository implements IClientAppRepository {
       grantTypes: record.grantTypes,
       scopes: record.scopes,
       tokenEndpointAuth: record.tokenEndpointAuth,
+      serviceAudience: record.serviceAudience ?? null,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     });

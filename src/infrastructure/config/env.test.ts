@@ -535,3 +535,34 @@ describe("parseEnv default product audience", () => {
 		expect(result).toEqual({ success: true, data: expect.anything() });
 	});
 });
+
+describe("parseEnv service token settings", () => {
+	it("defaults to the billing-api audience and a 300 s TTL", () => {
+		const result = parseEnv(base);
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.SERVICE_TOKEN_AUDIENCES).toEqual(["billing-api"]);
+			expect(result.data.SERVICE_TOKEN_TTL_SECONDS).toBe(300);
+		}
+	});
+
+	it("parses a CSV of audiences", () => {
+		const result = parseEnv({ ...base, SERVICE_TOKEN_AUDIENCES: " billing-api , other-api ," });
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.SERVICE_TOKEN_AUDIENCES).toEqual(["billing-api", "other-api"]);
+		}
+	});
+
+	it.each(["59", "901", "abc"])("rejects SERVICE_TOKEN_TTL_SECONDS=%s", (value) => {
+		const result = parseEnv({ ...base, SERVICE_TOKEN_TTL_SECONDS: value });
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			expect(result.issues.map((i) => i.path)).toContain("SERVICE_TOKEN_TTL_SECONDS");
+		}
+	});
+
+	it.each(["60", "900"])("accepts SERVICE_TOKEN_TTL_SECONDS=%s", (value) => {
+		expect(parseEnv({ ...base, SERVICE_TOKEN_TTL_SECONDS: value }).success).toBe(true);
+	});
+});

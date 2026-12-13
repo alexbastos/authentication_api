@@ -149,6 +149,7 @@ model ClientApp {
   grantTypes       String[]  @default(["authorization_code"]) @map("grant_types")
   scopes           String[]  @default(["openid", "profile", "email"])
   tokenEndpointAuth String   @default("client_secret_post") @map("token_endpoint_auth") @db.VarChar(50)
+  serviceAudience   String?  @map("service_audience") @db.VarChar(100)
 
   @@index([clientId])
   @@map("client_apps")

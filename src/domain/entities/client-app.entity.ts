@@ -11,6 +11,7 @@ export interface ClientAppProps {
   grantTypes: string[];
   scopes: string[];
   tokenEndpointAuth: string;
+  serviceAudience?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +26,7 @@ export class ClientApp {
   private _grantTypes: string[];
   private _scopes: string[];
   private _tokenEndpointAuth: string;
+  private _serviceAudience: string | null;
   readonly createdAt: Date;
   private _updatedAt: Date;
 
@@ -38,6 +40,7 @@ export class ClientApp {
     this._grantTypes = props.grantTypes;
     this._scopes = props.scopes;
     this._tokenEndpointAuth = props.tokenEndpointAuth;
+    this._serviceAudience = props.serviceAudience ?? null;
     this.createdAt = props.createdAt;
     this._updatedAt = props.updatedAt;
   }
@@ -50,6 +53,7 @@ export class ClientApp {
   get grantTypes(): ReadonlyArray<string> { return this._grantTypes; }
   get scopes(): ReadonlyArray<string> { return this._scopes; }
   get tokenEndpointAuth(): string { return this._tokenEndpointAuth; }
+  get serviceAudience(): string | null { return this._serviceAudience; }
   get updatedAt(): Date { return this._updatedAt; }
 
   activate(): void {
@@ -77,6 +81,7 @@ export class ClientApp {
       grantTypes: [...this._grantTypes],
       scopes: [...this._scopes],
       tokenEndpointAuth: this._tokenEndpointAuth,
+      serviceAudience: this._serviceAudience,
       createdAt: this.createdAt,
       updatedAt: this._updatedAt,
     };

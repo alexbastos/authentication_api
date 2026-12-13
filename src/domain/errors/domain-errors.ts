@@ -319,6 +319,12 @@ export class InvalidCodeChallengeError extends DomainError {
   }
 }
 
+export class InvalidServiceClientError extends DomainError {
+  constructor(message = 'Invalid service client registration') {
+    super(message, 'INVALID_SERVICE_CLIENT');
+  }
+}
+
 export class InvalidScopeError extends DomainError {
   constructor() {
     super('One or more requested scopes are not allowed for this client', 'INVALID_SCOPE');

@@ -155,6 +155,10 @@ const envSchema = z.object({
   JWT_REFRESH_TOKEN_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   JWT_ISSUER: z.string().default('authentication-api'),
   JWT_AUDIENCE: z.string().default('authentication-api'),
+  SERVICE_TOKEN_AUDIENCES: z.string().default('billing-api').transform(
+    (value) => value.split(',').map((item) => item.trim()).filter(Boolean),
+  ),
+  SERVICE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
   VETORTHOPLAN_AUDIENCE: z.string().min(1).max(255).default('vetorthoplan-api'),
 
   // Google OAuth
