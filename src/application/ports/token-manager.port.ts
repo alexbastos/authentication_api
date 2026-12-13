@@ -1,7 +1,7 @@
 // ─── Application Port ─────────────────────────────────────────────────────
 // Contract for JWT management — implemented by infrastructure layer
 
-import type { Role } from '../../domain/entities/role.entity.js';
+import type { OrgRole, Role } from '../../domain/entities/role.entity.js';
 
 export interface TokenPayload {
   sub: string;        // User ID
@@ -15,6 +15,8 @@ export interface TokenPayload {
   iss: string;        // Issuer
   aud?: string;       // Audience (OAuth client_id)
   organizationId?: string;
+  orgRole?: OrgRole;  // Membership role in organizationId (claim org_role)
+  productId?: string;
   scopes?: string[];
   tokenUse: 'access';
 }
@@ -55,6 +57,8 @@ export interface ITokenManager {
     scopes?: string[];
     aud?: string;
     organizationId?: string;
+    orgRole?: OrgRole;
+    productId?: string;
   }): Promise<string>;
   generateRefreshToken(): string;
   generateMfaToken(payload: {

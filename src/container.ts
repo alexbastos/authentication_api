@@ -20,10 +20,12 @@ import { PrismaAuthorizationCodeRepository } from './infrastructure/database/rep
 import { PrismaOAuthConsentRepository } from './infrastructure/database/repositories/prisma-oauth-consent.repository.js';
 import { PrismaMfaRepository } from './infrastructure/database/repositories/prisma-mfa.repository.js';
 import { PrismaAccountSecurityRepository } from './infrastructure/database/repositories/prisma-account-security.repository.js';
+import { PrismaOnboardingRepository } from './infrastructure/database/repositories/prisma-onboarding.repository.js';
 import { HttpWebhookDispatcher } from './infrastructure/webhook/webhook-dispatcher.js';
 import { SecureWebhookUrlValidator } from './infrastructure/webhook/webhook-url-validator.js';
 import { RedisCacheProvider } from './infrastructure/cache/redis-cache.provider.js';
 import { BcryptHasher } from './infrastructure/security/bcrypt-hasher.js';
+import { jwtKeySourceFromEnv } from './infrastructure/security/jwt-key-source.js';
 import { JoseTokenManager } from './infrastructure/security/jose-token-manager.js';
 import { TotpService } from './infrastructure/security/totp.service.js';
 import { SecureTokenService } from './infrastructure/security/secure-token.service.js';
@@ -73,7 +75,13 @@ import { InviteMemberUseCase } from './application/use-cases/organization/invite
 import { AcceptInvitationUseCase } from './application/use-cases/organization/accept-invitation.use-case.js';
 import { RemoveMemberUseCase } from './application/use-cases/organization/remove-member.use-case.js';
 import { ChangeMemberRoleUseCase } from './application/use-cases/organization/change-member-role.use-case.js';
+import { EnterProductUseCase } from './application/use-cases/organization/enter-product.use-case.js';
+import { ListOrganizationProductsUseCase } from './application/use-cases/organization/list-organization-products.use-case.js';
+import { PrismaOrganizationProductRepository } from './infrastructure/database/repositories/prisma-organization-product.repository.js';
 import { ListOrganizationMembersUseCase } from './application/use-cases/organization/list-organization-members.use-case.js';
+// Use Cases — Onboarding
+import { GetOnboardingStatusUseCase } from './application/use-cases/onboarding/get-onboarding-status.use-case.js';
+import { CompleteOnboardingUseCase } from './application/use-cases/onboarding/complete-onboarding.use-case.js';
 // Use Cases — RBAC
 import { ListPermissionsUseCase } from './application/use-cases/rbac/list-permissions.use-case.js';
 import { CreateCustomRoleUseCase } from './application/use-cases/rbac/create-custom-role.use-case.js';
@@ -111,6 +119,9 @@ import { CompleteMfaLoginUseCase } from './application/use-cases/mfa/complete-mf
 import { MfaChallengeService } from './application/services/mfa-challenge.service.js';
 
 // Controllers
+import type { IProductRegistry } from './application/ports/product-registry.port.js';
+import { EnvProductRegistry } from './infrastructure/config/env-product-registry.js';
+import { EnvApplicationRegistry } from './infrastructure/config/env-application-registry.js';
 import { AuthController } from './adapters/http/controllers/auth.controller.js';
 import { UserController } from './adapters/http/controllers/user.controller.js';
 import { ClientAppController } from './adapters/http/controllers/client-app.controller.js';
@@ -120,6 +131,7 @@ import { RbacController } from './adapters/http/controllers/rbac.controller.js';
 import { WebhookController } from './adapters/http/controllers/webhook.controller.js';
 import { OAuthController } from './adapters/http/controllers/oauth.controller.js';
 import { MfaController } from './adapters/http/controllers/mfa.controller.js';
+import { OnboardingController } from './adapters/http/controllers/onboarding.controller.js';
 
 // Middleware
 import { createAuthMiddleware } from './adapters/http/middlewares/auth.middleware.js';
@@ -142,7 +154,10 @@ export interface Container {
   webhookController: WebhookController;
   oauthController: OAuthController;
   mfaController: MfaController;
+  onboardingController: OnboardingController;
+  productRegistry: IProductRegistry;
   orgRepository: PrismaOrganizationRepository;
+  completeOnboardingUseCase: CompleteOnboardingUseCase;
 
   // Middleware
   authMiddleware: ReturnType<typeof createAuthMiddleware>;
@@ -177,8 +192,7 @@ export function createContainer(env: Env): Container {
   const hasher = new BcryptHasher(env.BCRYPT_SALT_ROUNDS);
 
   const tokenManager = new JoseTokenManager(
-    env.JWT_PRIVATE_KEY_PATH,
-    env.JWT_PUBLIC_KEY_PATH,
+    jwtKeySourceFromEnv(env),
     env.JWT_ISSUER,
     env.JWT_ACCESS_TOKEN_EXPIRY,
     env.JWT_AUDIENCE,
@@ -199,8 +213,8 @@ export function createContainer(env: Env): Container {
 
   // Email service (console for dev, SES for prod)
   const emailService = env.EMAIL_PROVIDER === 'ses'
-    ? new AwsSesEmailService(env.EMAIL_FROM_ADDRESS, env.APP_URL, env.AWS_REGION, env.AWS_ENDPOINT_URL)
-    : new ConsoleEmailService();
+    ? new AwsSesEmailService(env.EMAIL_FROM_ADDRESS, env.AWS_REGION, env.AWS_ENDPOINT_URL, env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS)
+    : new ConsoleEmailService(env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS);
 
   // ─── Repositories ───────────────────────────────────────────────────
   const userRepository = new PrismaUserRepository(prisma);
@@ -218,6 +232,7 @@ export function createContainer(env: Env): Container {
   const oauthConsentRepository = new PrismaOAuthConsentRepository(prisma);
   const mfaRepository = new PrismaMfaRepository(prisma, dataProtector);
   const accountSecurityRepository = new PrismaAccountSecurityRepository(prisma);
+  const onboardingRepository = new PrismaOnboardingRepository(prisma);
 
   const webhookUrlValidator = new SecureWebhookUrlValidator();
   const webhookDispatcher = new HttpWebhookDispatcher(webhookUrlValidator, 5000);
@@ -249,8 +264,16 @@ export function createContainer(env: Env): Container {
     secureTokenService, mfaRepository, mfaChallengeService, env.JWT_AUDIENCE,
   );
   const validateTokenUC = new ValidateTokenUseCase(tokenManager, redis, userRepository, sessionRepository);
+  const productRegistry = new EnvProductRegistry({
+    products: env.AUTH_PRODUCTS,
+    defaultProductId: env.DEFAULT_PRODUCT_ID,
+    defaultAudience: env.VETORTHOPLAN_AUDIENCE,
+    defaultName: env.APP_PRODUCT_NAME,
+  });
+  const organizationProductRepository = new PrismaOrganizationProductRepository(prisma);
   const refreshTokenUC = new RefreshTokenUseCase(
     userRepository, refreshTokenRepository, tokenManager, env.JWT_REFRESH_TOKEN_EXPIRY_DAYS, sessionRepository, geoIpService, secureTokenService, orgRepository,
+    organizationProductRepository,
   );
   const issueOrganizationTokenUC = new IssueOrganizationTokenUseCase(
     orgRepository,
@@ -259,7 +282,10 @@ export function createContainer(env: Env): Container {
     tokenManager,
     geoIpService,
     secureTokenService,
-    env.VETORTHOPLAN_AUDIENCE,
+    productRegistry,
+    organizationProductRepository,
+    env.PRODUCT_ENTRY_ENFORCEMENT,
+    (info) => console.warn(JSON.stringify({ level: 'warn', ...info })),
     env.JWT_REFRESH_TOKEN_EXPIRY_DAYS,
     parseAccessTokenTtlSeconds(env.JWT_ACCESS_TOKEN_EXPIRY),
   );
@@ -308,16 +334,31 @@ export function createContainer(env: Env): Container {
   const linkSocialAccountUC = new LinkSocialAccountUseCase(userRepository, socialRegistry);
   const unlinkSocialAccountUC = new UnlinkSocialAccountUseCase(userRepository);
 
+  const applicationRegistry = new EnvApplicationRegistry({
+    applications: env.AUTH_APPLICATIONS ?? {},
+    legacyAppUrls: env.AUTH_APP_URLS,
+    defaultAppUrl: env.APP_URL,
+    defaultFromAddress: env.EMAIL_FROM_ADDRESS,
+    defaultProductName: env.APP_PRODUCT_NAME,
+  });
   // Organization use cases
   const createOrganizationUC = new CreateOrganizationUseCase(orgRepository);
   const listUserOrganizationsUC = new ListUserOrganizationsUseCase(orgRepository);
   const getOrganizationUC = new GetOrganizationUseCase(orgRepository);
   const updateOrganizationUC = new UpdateOrganizationUseCase(orgRepository);
-  const inviteMemberUC = new InviteMemberUseCase(orgRepository, orgInvitationRepository);
+  const inviteMemberUC = new InviteMemberUseCase(orgRepository, orgInvitationRepository, applicationRegistry);
   const acceptInvitationUC = new AcceptInvitationUseCase(orgRepository, orgInvitationRepository, userRepository);
   const removeMemberUC = new RemoveMemberUseCase(orgRepository);
   const changeMemberRoleUC = new ChangeMemberRoleUseCase(orgRepository);
   const listOrganizationMembersUC = new ListOrganizationMembersUseCase(orgRepository);
+
+  // Onboarding use cases (versions are required in production; "dev" only outside it)
+  const completeOnboardingUC = new CompleteOnboardingUseCase(userRepository, onboardingRepository, {
+    terms: env.TERMS_VERSION ?? 'dev',
+    privacy: env.PRIVACY_VERSION ?? 'dev',
+  });
+
+  const getOnboardingStatusUC = new GetOnboardingStatusUseCase(userRepository, orgInvitationRepository);
 
   // RBAC use cases
   const listPermissionsUC = new ListPermissionsUseCase(permissionRepository);
@@ -407,17 +448,25 @@ export function createContainer(env: Env): Container {
   );
 
   // ─── Controllers ────────────────────────────────────────────────────
+
+  const enterProductUC = new EnterProductUseCase(
+    orgRepository, organizationProductRepository, applicationRegistry, productRegistry,
+  );
+  const listOrganizationProductsUC = new ListOrganizationProductsUseCase(
+    orgRepository, organizationProductRepository,
+  );
   const authController = new AuthController(
     authenticateUserUC, authenticateSocialUC, validateTokenUC,
     refreshTokenUC, revokeTokenUC, registerUserUC, tokenManager,
     verifyEmailUC, resendVerificationEmailUC,
     requestPasswordResetUC, resetPasswordUC, changePasswordUC,
-    env.APP_URL, env.VERIFICATION_TOKEN_EXPIRY_HOURS, env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS,
-    issueOrganizationTokenUC, env.AUTH_APP_URLS,
+    applicationRegistry, env.VERIFICATION_TOKEN_EXPIRY_HOURS, env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS,
+    issueOrganizationTokenUC,
   );
   const userController = new UserController(
     getUserUC, updateUserUC, deleteUserUC, listUsersUC,
     uploadAvatarUC, deleteAvatarUC, env.AVATAR_MAX_SIZE_MB,
+    getOnboardingStatusUC,
   );
   const clientAppController = new ClientAppController(registerClientAppUC, listClientAppsUC);
   const sessionController = new SessionController(
@@ -428,6 +477,7 @@ export function createContainer(env: Env): Container {
     createOrganizationUC, listUserOrganizationsUC, getOrganizationUC,
     updateOrganizationUC, inviteMemberUC, acceptInvitationUC,
     removeMemberUC, changeMemberRoleUC, listOrganizationMembersUC,
+    enterProductUC, listOrganizationProductsUC,
   );
   const rbacController = new RbacController(
     listPermissionsUC, createCustomRoleUC, updateCustomRoleUC,
@@ -470,7 +520,10 @@ export function createContainer(env: Env): Container {
     webhookController,
     oauthController,
     mfaController,
+    onboardingController: new OnboardingController(completeOnboardingUC),
+    productRegistry,
     orgRepository,
+    completeOnboardingUseCase: completeOnboardingUC,
     authMiddleware,
     oauthAuthMiddleware,
     shutdown,

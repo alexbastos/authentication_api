@@ -7,3 +7,4 @@ export type { ILoginHistoryRepository } from './login-history.repository.js';
 export type { IOrganizationRepository } from './organization.repository.js';
 export type { IOrgInvitationRepository } from './org-invitation.repository.js';
 export type { IMfaRepository } from './mfa.repository.js';
+export type { IOnboardingRepository, CompleteOnboardingCommand, CompleteOnboardingResult } from './onboarding.repository.js';

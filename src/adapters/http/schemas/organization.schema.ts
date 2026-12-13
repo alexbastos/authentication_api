@@ -48,6 +48,10 @@ export const InviteMemberBodySchema = Type.Object({
     default: 'MEMBER',
     description: 'Role to assign (OWNER cannot be assigned via invite)',
   })),
+  applicationId: Type.Optional(Type.String({
+    pattern: '^[a-z0-9][a-z0-9._-]{0,79}$',
+    description: 'Optional. Application the invitation originates from; unknown returns 400 AUTH_APP_URL_UNCONFIGURED',
+  })),
 });
 export type InviteMemberBody = Static<typeof InviteMemberBodySchema>;
 
@@ -88,6 +92,8 @@ export const OrganizationWithRoleResponseSchema = Type.Object({
   description: Type.Union([Type.String(), Type.Null()]),
   logoUrl: Type.Union([Type.String(), Type.Null()]),
   isActive: Type.Boolean(),
+  type: Type.String({ enum: ['INDIVIDUAL', 'ORGANIZATION'] }),
+  plan: Type.String({ enum: ['STARTER', 'PRO', 'ENTERPRISE'] }),
   memberRole: Type.String({ description: 'Your role in the organization' }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),
@@ -111,6 +117,7 @@ export const InvitationResponseSchema = Type.Object({
   invitedBy: Type.String(),
   expiresAt: Type.String({ format: 'date-time' }),
   acceptedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  applicationId: Type.Union([Type.String(), Type.Null()]),
   createdAt: Type.String({ format: 'date-time' }),
   organizationName: Type.Optional(Type.String()),
   token: Type.Optional(Type.String({ description: 'Plain token (only on creation)' })),

@@ -61,6 +61,8 @@ export interface UserProps {
   locale?: string | null;
   timezone?: string | null;
   address?: UserAddress;
+  // Onboarding
+  onboardingCompletedAt?: Date | null;
 }
 
 export class User {
@@ -85,6 +87,8 @@ export class User {
   private _locale: string | null;
   private _timezone: string | null;
   private _address: UserAddress;
+  // Onboarding
+  private _onboardingCompletedAt: Date | null;
 
   constructor(props: UserProps) {
     this.id = props.id;
@@ -108,6 +112,7 @@ export class User {
     this._locale = props.locale ?? null;
     this._timezone = props.timezone ?? null;
     this._address = props.address ?? { street: null, city: null, state: null, zipCode: null, country: null };
+    this._onboardingCompletedAt = props.onboardingCompletedAt ?? null;
   }
 
   // ─── Getters ──────────────────────────────────────────────────────────
@@ -150,6 +155,10 @@ export class User {
 
   get mfaMethod(): MfaMethod | null {
     return this._mfaMethod;
+  }
+
+  get onboardingCompletedAt(): Date | null {
+    return this._onboardingCompletedAt;
   }
 
   get profile(): UserProfile {
@@ -306,6 +315,7 @@ export class User {
       locale: this._locale,
       timezone: this._timezone,
       address: { ...this._address },
+      onboardingCompletedAt: this._onboardingCompletedAt,
     };
   }
 }

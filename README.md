@@ -202,8 +202,11 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `DATABASE_URL_DOCKER` | Connection string usada pelos containers (`postgres` como host) | - |
 | `REDIS_HOST` | Host do Redis | `localhost` |
 | `REDIS_PORT` | Porta do Redis | `6379` |
-| `JWT_PRIVATE_KEY_PATH` | Caminho da chave privada RSA | `./keys/private.pem` |
-| `JWT_PUBLIC_KEY_PATH` | Caminho da chave pública RSA | `./keys/public.pem` |
+| `JWT_PRIVATE_KEY` | Chave privada RSA em PEM (aceita `\n` literal). Informe junto com `JWT_PUBLIC_KEY` (ambas ou nenhuma); tem precedência sobre `JWT_PRIVATE_KEY_PATH` | - |
+| `JWT_PUBLIC_KEY` | Chave pública RSA em PEM (aceita `\n` literal). Informe junto com `JWT_PRIVATE_KEY` | - |
+| `JWT_PRIVATE_KEY_PATH` | Caminho da chave privada RSA (usado se `JWT_PRIVATE_KEY` não for definida) | `./keys/private.pem` |
+| `JWT_PUBLIC_KEY_PATH` | Caminho da chave pública RSA (usado se `JWT_PUBLIC_KEY` não for definida) | `./keys/public.pem` |
+| `REQUIRE_DATASTORE_TLS` | Exige `REDIS_TLS=true` e `DATABASE_URL` com `sslmode=require` (Prisma não suporta `verify-ca`/`verify-full`) | `false` |
 | `JWT_ACCESS_TOKEN_EXPIRY` | TTL do access token | `15m` |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | TTL do refresh token (dias) | `7` |
 | `JWT_ISSUER` | Emissor do JWT | `authentication-api` |
@@ -214,6 +217,11 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `RATE_LIMIT_MAX` | Máximo de requests por janela | `100` |
 | `RATE_LIMIT_WINDOW_MS` | Janela do rate limit (ms) | `60000` |
 | `CORS_ORIGIN` | Origens permitidas (separadas por vírgula) | `http://localhost:3001` |
+| `TERMS_VERSION` | Versão dos Termos de Uso gravada no consentimento do onboarding (1-20 caracteres `[A-Za-z0-9._-]`); obrigatória em produção | `dev` fora de produção |
+| `PRIVACY_VERSION` | Versão da Política de Privacidade (e do opt-in de marketing) gravada no onboarding; mesmas regras de `TERMS_VERSION` | `dev` fora de produção |
+| `AUTH_PRODUCTS` | Registro de produtos em JSON: `{"<id>":{"audience":"...","name":"...","termsVersion":"..."}}` (`termsVersion` opcional). Ids seguem `^[a-z0-9][a-z0-9._-]{0,79}$`. A audiência de um produto não pode ser igual a `JWT_AUDIENCE` nem a `mfa-challenge`, e dois produtos não podem compartilhar audiência (a API não sobe). Todo produto citado em `AUTH_APPLICATIONS[*].products` precisa existir aqui. Quando definido, `AUTH_PRODUCTS[DEFAULT_PRODUCT_ID].audience` deve ser igual a `VETORTHOPLAN_AUDIENCE` (a API não sobe caso contrário) | produto único `DEFAULT_PRODUCT_ID` com `VETORTHOPLAN_AUDIENCE` e `APP_PRODUCT_NAME` |
+| `DEFAULT_PRODUCT_ID` | Produto usado quando a troca de token não informa `productId` | `vetorthoplan` |
+| `PRODUCT_ENTRY_ENFORCEMENT` | `observe` ou `enforce`; só afeta a chamada legada (sem `productId`) | `observe` |
 
 ---
 
@@ -238,7 +246,85 @@ Todas as variáveis de ambiente estão documentadas no arquivo `.env.example`:
 | `POST` | `/api/v1/auth/validate` | Validar token (API Gateway) | ❌ |
 | `GET` | `/api/v1/auth/.well-known/jwks.json` | Chaves públicas (JWKS) | ❌ |
 
-Registro, reenvio de verificação e recuperação de senha aceitam `applicationId` opcional para escolher a origem frontend, por exemplo `vetorthoplan` ou `captagov`. Configure `AUTH_APP_URLS` como um objeto JSON com chaves de aplicação e origens permitidas. O cliente não fornece uma URL livre: uma chave ausente na allowlist recebe `400 AUTH_APP_URL_UNCONFIGURED`. Clientes existentes que omitem `applicationId` continuam usando `APP_URL`. Cada frontend deve enviar seu identificador nessas solicitações para receber links do próprio produto.
+Registro, reenvio de verificação, recuperação de senha e confirmação de e-mail aceitam `applicationId` opcional. Nos três primeiros, ele escolhe a URL de link, o remetente (`fromAddress`) e o nome do produto da aplicação; um id desconhecido recebe `400 AUTH_APP_URL_UNCONFIGURED`. Clientes existentes que omitem `applicationId` continuam usando `APP_URL`, `EMAIL_FROM_ADDRESS` e `APP_PRODUCT_NAME` (padrão `"Sua conta"`). Cada frontend deve enviar seu identificador para receber links do próprio produto.
+
+Configuração:
+
+- `AUTH_APPLICATIONS`: objeto JSON `{ "<id>": { "appUrl", "productName", "fromAddress", "products": [], "logoUrl"? } }`. `appUrl` deve ser https em produção, sem query string nem fragmento; `logoUrl`, quando informado, deve ser https em qualquer ambiente. Tem precedência sobre `AUTH_APP_URLS`.
+- `AUTH_APP_URLS`: formato legado, objeto JSON `{ "<id>": "<origem>" }`, usado quando o id não existe em `AUTH_APPLICATIONS`.
+- `APP_PRODUCT_NAME`: nome do produto nos e-mails quando nenhum `applicationId` é enviado (padrão `Sua conta`).
+- `PASSWORD_RESET_TOKEN_EXPIRY_HOURS`: validade do link de redefinição, também exibida no e-mail.
+
+Em `POST /auth/verify-email`, `applicationId` é opcional: quando enviado, deve corresponder à aplicação para a qual o token foi emitido (senão `400 APPLICATION_MISMATCH`); tokens legados, emitidos sem aplicação, aceitam qualquer valor. Um id não configurado recebe `400 AUTH_APP_URL_UNCONFIGURED` antes de qualquer consulta ao token.
+
+Observações: tokens de redefinição de senha intencionalmente não são vinculados a uma aplicação (o pedido mais recente vence, mesmo entre aplicações diferentes), e o intervalo mínimo de reenvio da verificação vale entre aplicações.
+
+### Onboarding
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `POST` | `/api/v1/onboarding` | Concluir o onboarding (cria a organização, grava aceites) | ✅ Bearer (e-mail verificado) |
+
+O onboarding é único por usuário e atômico: cria a organização, o vínculo `OWNER`, os aceites (termos, privacidade e marketing) e marca `onboarding_completed_at`. O `userId` vem sempre do token; os corpos têm chaves estritas (campo desconhecido, como `userId`, resulta em `400`). Resposta `201`: `{ organization: { id, name, type, plan }, onboarding: { status: "completed", completedAt } }`.
+
+Duas variantes, discriminadas por `accountType`:
+
+| Campo | `INDIVIDUAL` | `ORGANIZATION` |
+|:---|:---|:---|
+| `accountType` | `"INDIVIDUAL"` | `"ORGANIZATION"` |
+| Nome | `name` (obrigatório, 2-100) | `organizationName` (obrigatório, 2-100) |
+| Perfil | `occupation`: `orthopedic-surgeon`, `general-surgeon`, `general-practitioner`, `resident`, `student`, `educator`, `other`; `referralSource` (1-200) | `memberJobTitle`: `owner`, `clinical-director`, `veterinarian`, `manager`, `other`; `teamSize`: `solo`, `small`, `medium`, `large` |
+| Comuns | `acceptedTerms` (literal `true`), `marketingOptIn` (booleano obrigatório), `locale` (1-10, opcional) | idem |
+
+Strings vazias são rejeitadas. O plano inicial é sempre `STARTER`; slugs duplicados recebem sufixo automaticamente. As versões dos documentos aceitos vêm do servidor (`TERMS_VERSION` e `PRIVACY_VERSION`), nunca do cliente.
+
+Erros:
+
+| Status | Código | Quando |
+|:---|:---|:---|
+| `400` | `VALIDATION_ERROR` | Corpo inválido (nada é gravado) |
+| `401` | `MISSING_TOKEN`, `INVALID_TOKEN`, ... | Sem sessão válida |
+| `403` | `EMAIL_NOT_VERIFIED` | E-mail ainda não verificado |
+| `409` | `ONBOARDING_ALREADY_COMPLETED` | Onboarding já concluído (inclui chamadas paralelas: uma vence, as demais recebem 409) |
+| `409` | `INDIVIDUAL_ACCOUNT_RESTRICTED` | Operação de equipe numa conta individual (ver abaixo) |
+
+Situação em `GET /users/me`: o campo `onboarding` traz `{ status: "pending" | "completed", completedAt, pendingInvitations }`; `pendingInvitations` só aparece quando `status` é `pending`. `GET /organizations` passa a devolver `type` (`INDIVIDUAL` | `ORGANIZATION`) e `plan` (`STARTER` | `PRO` | `ENTERPRISE`) em cada item.
+
+Contas individuais não aceitam equipe: convidar membros, aceitar convite para ela, trocar papel e remover membro retornam `409 INDIVIDUAL_ACCOUNT_RESTRICTED`. Aceitar um convite para qualquer organização que não seja `INDIVIDUAL` conclui o onboarding do usuário na mesma transação; se ele já estava concluído, o aceite continua válido, cria o vínculo e preserva a data original. A verificação do tipo da organização no momento do aceite é a autoritativa e roda dentro da transação (a checagem no caso de uso é só um atalho). Aceite de convite e `POST /onboarding` simultâneos são serializados por lock na linha do usuário; quem recebe `409 ONBOARDING_ALREADY_COMPLETED` é o `POST /onboarding` concorrente, nunca o aceite.
+
+Ordem de deploy: (1) `npm run db:migrate:prod`; (2) deploy da API (com `TERMS_VERSION` e `PRIVACY_VERSION`); (3) backfill `psql "$DATABASE_URL" -f scripts/backfill-onboarding.sql` (marca como concluídos os usuários que já pertencem a uma organização ativa; idempotente, em transação); (4) queries de verificação, no fim do mesmo arquivo (somente `SELECT`; a primeira deve retornar `0`).
+
+### Entrada no produto
+
+A organização precisa **entrar** num produto antes de receber tokens para ele. A entrada fica em `organization_products` (`ACTIVE` | `SUSPENDED`, única por organização + produto). O onboarding global (E2) não é repetido ao entrar num segundo software: quem já concluiu entra direto.
+
+| Método | Endpoint | Descrição | Auth |
+|:---|:---|:---|:---|
+| `POST` | `/api/v1/organizations/:orgId/products` | Registra a entrada. Corpo estrito: `{ applicationId, productId, acceptedTerms? }`. `201` quando cria, `200` com o mesmo corpo quando já existia | ✅ Owner/Admin |
+| `GET` | `/api/v1/organizations/:orgId/products` | Lista as entradas da organização | ✅ Qualquer membro |
+| `POST` | `/api/v1/auth/organizations/:orgId/token` | Corpo opcional `{ productId }`: emite o token na audiência do produto, com a claim `product_id` | ✅ Bearer |
+
+Regras de autorização: a organização precisa existir e estar ativa; `NOT_ORGANIZATION_MEMBER` e `INSUFFICIENT_ORG_ROLE` são verificados antes de revelar qualquer coisa sobre aplicação ou produto. Só `OWNER` ou `ADMIN` registram a entrada. O produto precisa estar habilitado para a aplicação (`AUTH_APPLICATIONS[*].products`). Se o produto tem `termsVersion`, `acceptedTerms` deve ser `true`; a versão vem sempre do servidor e o aceite é gravado em `user_consents` com `scope = product:<productId>`, IP e user agent.
+
+Erros:
+
+| Status | Código | Quando |
+|:---|:---|:---|
+| `400` | `AUTH_APP_URL_UNCONFIGURED` | `applicationId` desconhecido |
+| `400` | `UNKNOWN_PRODUCT` | `productId` fora do registro |
+| `400` | `PRODUCT_TERMS_NOT_ACCEPTED` | Produto com termos e `acceptedTerms` ausente/falso |
+| `404` | `ORGANIZATION_NOT_FOUND` | Organização inexistente ou inativa |
+| `403` | `NOT_ORGANIZATION_MEMBER`, `INSUFFICIENT_ORG_ROLE` | Sem vínculo ou sem papel `OWNER`/`ADMIN` |
+| `403` | `PRODUCT_NOT_ALLOWED_FOR_APPLICATION` | Produto não habilitado para a aplicação |
+| `403` | `PRODUCT_NOT_ENABLED` | Troca de token para produto em que a organização não tem entrada `ACTIVE` |
+
+Claim `org_role`: todo token de organização (troca em `POST /auth/organizations/:orgId/token` e seus refreshes) carrega `org_role` ∈ `OWNER` | `ADMIN` | `MEMBER` | `VIEWER`, o papel do usuário no vínculo com a organização. No refresh o papel é relido do vínculo (mudança de papel vale a partir da próxima renovação, nunca é copiado do token antigo). Tokens sem organização (login comum) não têm `org_role`; verificadores devem tratar a ausência como sem permissão de escrita. Serviços como o de cobrança usam `OWNER`/`ADMIN` para autorizar compras.
+
+Tokens por produto: com `productId`, a entrada `ACTIVE` é sempre exigida, o token usa a audiência do produto e carrega `product_id`; o refresh revalida a entrada (suspensão da entrada derruba renovações). Sem `productId` (chamada legada), o token usa a audiência do produto padrão e `PRODUCT_ENTRY_ENFORCEMENT` decide: em `observe` a chamada passa e, quando a organização não tem entrada, registra o log `product_entry_would_block`; em `enforce` ela é recusada como `PRODUCT_NOT_ENABLED`.
+
+Convites: `applicationId` opcional identifica o software de origem (desconhecido → `400 AUTH_APP_URL_UNCONFIGURED`). Há no máximo um convite pendente por (organização, e-mail sem distinção de maiúsculas): outro convite retorna `409 INVITATION_ALREADY_PENDING`; um pendente expirado é revogado e substituído. A migração revogou convites pendentes duplicados já existentes, mantendo o mais recente.
+
+Ordem de deploy: (1) `npm run db:migrate:prod`; (2) deploy da API com `AUTH_PRODUCTS` e `PRODUCT_ENTRY_ENFORCEMENT=observe`; (3) backfill `psql "$DATABASE_URL" -v product_id=vetorthoplan -f scripts/backfill-product-entries.sql` (entrada `ACTIVE` para cada organização ativa sem entrada; idempotente, em transação); (4) queries de verificação, no fim do mesmo arquivo (somente `SELECT`; as duas primeiras devem retornar `0`); (5) acompanhar os logs `product_entry_would_block`; (6) trocar para `PRODUCT_ENTRY_ENFORCEMENT=enforce`, somente depois de os logs `product_entry_would_block` ficarem em zero por um período sustentado e de o frontend chamar `POST /organizations/:orgId/products` (ou enviar `productId` na troca de token) para as organizações criadas depois do backfill: o onboarding e `POST /organizations` **não** criam entrada no produto, então, em `enforce`, essas organizações recebem `PRODUCT_NOT_ENABLED`. Rollback: voltar a `observe`; a migração é aditiva.
 
 ### Autenticação 2FA (MFA)
 
@@ -378,6 +464,8 @@ Cada login bem-sucedido cria uma sessão independente para o dispositivo/aplica�
 | `POST` | `/api/v1/organizations/invitations/accept` | Aceitar convite via token | ✅ Bearer |
 | `DELETE` | `/api/v1/organizations/:orgId/members/:userId` | Remover membro | ✅ Owner/Admin |
 | `PUT` | `/api/v1/organizations/:orgId/members/:userId/role`| Alterar role do membro | ✅ Owner |
+| `POST` | `/api/v1/organizations/:orgId/products` | Registrar a entrada da organização num produto | ✅ Owner/Admin |
+| `GET` | `/api/v1/organizations/:orgId/products` | Listar produtos em que a organização entrou | ✅ Membro |
 
 ### RBAC (Role-Based Access Control) Avançado
 
@@ -622,17 +710,18 @@ docker-compose down
 docker build -t authentication-api -f docker/Dockerfile .
 ```
 
+O build gera duas imagens por versão: `<repo>:<tag>` (target `runner`, apenas `node dist/server.js`, sem migração no start) e `<repo>:<tag>-migrator` (target `migrator`, executa `prisma migrate deploy` como task one-off no ECS). As imagens são ARM64 (Graviton) por padrão e as tags são imutáveis (`latest` é recusada):
+
+```bash
+scripts/build-images.sh --repo <account>.dkr.ecr.<region>.amazonaws.com/plataforma/auth-api --tag <tag> --push
+```
+
 ### Deploy no AWS ECS Fargate
 
-1. **Push para ECR:**
-   ```bash
-   aws ecr get-login-password | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com
-   docker tag authentication-api:latest <account>.dkr.ecr.<region>.amazonaws.com/authentication-api:latest
-   docker push <account>.dkr.ecr.<region>.amazonaws.com/authentication-api:latest
-   ```
+1. **Provisionamento e imagens:** siga os passos de provisionamento em [`infra-terraform-proposta/README.md`](infra-terraform-proposta/README.md) e publique as imagens (runtime e `-migrator`, tags imutáveis) com `scripts/build-images.sh` no repositório do output `ecr_repositories["plataforma/auth-api"]`.
 
-2. **Task Definition** — configure:
-   - Image: `<ecr-url>/authentication-api:latest`
+2. **Task Definition (gerada pelo Terraform)** — configure:
+   - Image: `<ecr_repositories["plataforma/auth-api"]>:<tag>`
    - CPU: 256 (0.25 vCPU) ou 512
    - Memory: 512 MB ou 1024 MB
    - Port Mapping: 3000

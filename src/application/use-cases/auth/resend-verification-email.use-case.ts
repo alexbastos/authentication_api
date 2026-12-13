@@ -1,3 +1,4 @@
+import type { ApplicationContext } from '../../ports/application-registry.port.js';
 // ─── Use Case: Resend Verification Email ─────────────────────────────────
 
 import type { IUserRepository } from '../../../domain/repositories/user.repository.js';
@@ -11,7 +12,7 @@ const COOLDOWN_SECONDS = 120; // 2 minutes between resend attempts per email
 
 export interface ResendVerificationEmailInput {
   email: string;
-  appUrl: string;
+  application: ApplicationContext;
   expiryHours: number;
 }
 
@@ -62,7 +63,7 @@ export class ResendVerificationEmailUseCase {
 
     await this.sendVerificationEmailUC.execute({
       userId: user.id,
-      appUrl: input.appUrl,
+      application: input.application,
       expiryHours: input.expiryHours,
     });
     return { message: 'If your email exists and is not verified, a new link has been sent.' };

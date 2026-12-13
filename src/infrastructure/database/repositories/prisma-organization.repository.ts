@@ -2,7 +2,7 @@
 
 import type { PrismaClient } from '@prisma/client';
 import type { IOrganizationRepository } from '../../../domain/repositories/organization.repository.js';
-import { Organization, OrganizationMember } from '../../../domain/entities/organization.entity.js';
+import { Organization, OrganizationMember, type OrganizationPlan, type OrganizationType } from '../../../domain/entities/organization.entity.js';
 import { OrgRole } from '../../../domain/entities/role.entity.js';
 
 export class PrismaOrganizationRepository implements IOrganizationRepository {
@@ -137,6 +137,10 @@ export class PrismaOrganizationRepository implements IOrganizationRepository {
       isActive: record.isActive,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+      type: (record.type ?? 'ORGANIZATION') as OrganizationType,
+      plan: (record.plan ?? 'STARTER') as OrganizationPlan,
+      ownerUserId: record.ownerUserId ?? null,
+      teamSize: record.teamSize ?? null,
     });
   }
 

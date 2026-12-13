@@ -34,7 +34,7 @@ FROM builder AS migrator
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nodejs
 USER nodejs
-CMD ["npx", "prisma", "migrate", "deploy"]
+CMD ["npx", "--no", "prisma", "migrate", "deploy"]
 
 # ─── Stage 4: Production dependencies ─────────────────────────────────────
 FROM builder AS production-deps
@@ -69,4 +69,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health/authentication_api || exit 1
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
+CMD ["node", "dist/server.js"]

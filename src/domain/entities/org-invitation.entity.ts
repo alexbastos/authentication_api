@@ -12,6 +12,8 @@ export interface OrgInvitationProps {
   tokenHash: string;
   expiresAt: Date;
   acceptedAt: Date | null;
+  applicationId?: string | null;
+  revokedAt?: Date | null;
   createdAt: Date;
   // Populated from join
   organizationName?: string;
@@ -26,6 +28,8 @@ export class OrgInvitation {
   readonly tokenHash: string;
   readonly expiresAt: Date;
   private _acceptedAt: Date | null;
+  readonly applicationId: string | null;
+  readonly revokedAt: Date | null;
   readonly createdAt: Date;
   readonly organizationName?: string;
 
@@ -38,11 +42,14 @@ export class OrgInvitation {
     this.tokenHash = props.tokenHash;
     this.expiresAt = props.expiresAt;
     this._acceptedAt = props.acceptedAt;
+    this.applicationId = props.applicationId ?? null;
+    this.revokedAt = props.revokedAt ?? null;
     this.createdAt = props.createdAt;
     this.organizationName = props.organizationName;
   }
 
   get acceptedAt(): Date | null { return this._acceptedAt; }
+  get isRevoked(): boolean { return this.revokedAt !== null; }
   get isExpired(): boolean { return new Date() > this.expiresAt; }
   get isAccepted(): boolean { return this._acceptedAt !== null; }
   get isPending(): boolean { return !this.isAccepted && !this.isExpired; }
@@ -61,6 +68,8 @@ export class OrgInvitation {
       tokenHash: this.tokenHash,
       expiresAt: this.expiresAt,
       acceptedAt: this._acceptedAt,
+      applicationId: this.applicationId,
+      revokedAt: this.revokedAt,
       createdAt: this.createdAt,
       organizationName: this.organizationName,
     };

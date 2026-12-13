@@ -32,6 +32,10 @@ export class CreateOrganizationUseCase {
       isActive: true,
       createdAt: new Date(),
       updatedAt: new Date(),
+      type: 'ORGANIZATION',
+      plan: 'STARTER',
+      ownerUserId: null,
+      teamSize: null,
     });
 
     const created = await this.orgRepository.createWithOwner(org, input.creatorUserId);

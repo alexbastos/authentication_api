@@ -20,6 +20,7 @@ import { registerRbacRoutes } from './adapters/http/routes/rbac.routes.js';
 import { registerWebhookRoutes } from './adapters/http/routes/webhook.routes.js';
 import { registerOAuthRoutes } from './adapters/http/routes/oauth.routes.js';
 import { registerMfaRoutes } from './adapters/http/routes/mfa.routes.js';
+import { registerOnboardingRoutes } from './adapters/http/routes/onboarding.routes.js';
 import { DomainError } from './domain/errors/domain-errors.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -383,6 +384,7 @@ Authorization: Bearer <access_token>
     container.oauthAuthMiddleware ?? container.authMiddleware,
   );
   registerMfaRoutes(app, container.mfaController, container.authMiddleware);
+  registerOnboardingRoutes(app, container.onboardingController, container.authMiddleware);
 
   // ─── Global Error Handler ───────────────────────────────────────────
   app.setErrorHandler((error: Error & { validation?: unknown; code?: string; statusCode?: number }, request, reply) => {
@@ -408,6 +410,7 @@ Authorization: Bearer <access_token>
         WEAK_PASSWORD: 400,
         SOCIAL_AUTH_FAILED: 400,
         INVALID_VERIFICATION_TOKEN: 400,
+        APPLICATION_MISMATCH: 400,
         EXPIRED_VERIFICATION_TOKEN: 400,
         SESSION_NOT_FOUND: 404,
         CANNOT_REMOVE_LAST_AUTH_METHOD: 400,
@@ -415,9 +418,15 @@ Authorization: Bearer <access_token>
         ORGANIZATION_NOT_FOUND: 404,
         ORGANIZATION_SLUG_TAKEN: 409,
         NOT_ORGANIZATION_MEMBER: 403,
+        AUTH_APP_URL_UNCONFIGURED: 400,
+        UNKNOWN_PRODUCT: 400,
+        PRODUCT_NOT_ALLOWED_FOR_APPLICATION: 403,
+        PRODUCT_NOT_ENABLED: 403,
+        PRODUCT_TERMS_NOT_ACCEPTED: 400,
         CANNOT_REMOVE_OWNER: 400,
         CANNOT_ASSIGN_OWNER: 400,
         INVITATION_NOT_FOUND: 404,
+        INVITATION_ALREADY_PENDING: 409,
         INVITATION_EXPIRED: 400,
         INVITATION_ALREADY_ACCEPTED: 400,
         INVITATION_EMAIL_MISMATCH: 403,
@@ -445,6 +454,9 @@ Authorization: Bearer <access_token>
         MFA_METHOD_NOT_ALLOWED: 400,
         MFA_ATTEMPTS_EXCEEDED: 429,
         MFA_ALREADY_ENABLED: 409,
+        // Onboarding errors
+        ONBOARDING_ALREADY_COMPLETED: 409,
+        INDIVIDUAL_ACCOUNT_RESTRICTED: 409,
         MFA_NOT_ENABLED: 400,
         MFA_SETUP_NOT_STARTED: 400,
         MFA_RATE_LIMITED: 429,

@@ -194,6 +194,7 @@ export class PrismaUserRepository implements IUserRepository {
         zipCode: record.addressZipCode ?? null,
         country: record.addressCountry ?? null,
       },
+      onboardingCompletedAt: record.onboardingCompletedAt ?? null,
     });
   }
 }

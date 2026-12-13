@@ -1,9 +1,9 @@
 // ─── JOSE Token Manager (RS256) ───────────────────────────────────────────
 
 import * as jose from 'jose';
-import { readFile } from 'fs/promises';
 import { randomBytes } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { readPem, type JwtKeySource } from './jwt-key-source.js';
 import type {
   ITokenManager,
   TokenPayload,
@@ -11,7 +11,9 @@ import type {
   IdTokenPayload,
   JWKSResponse,
 } from '../../application/ports/token-manager.port.js';
-import type { Role } from '../../domain/entities/role.entity.js';
+import type { OrgRole, Role } from '../../domain/entities/role.entity.js';
+
+const ORG_ROLES: ReadonlySet<string> = new Set(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']);
 import {
   MfaTokenExpiredError,
   MfaTokenInvalidError,
@@ -25,8 +27,7 @@ export class JoseTokenManager implements ITokenManager {
   private jwk: jose.JWK | null = null;
 
   constructor(
-    private readonly privateKeyPath: string,
-    private readonly publicKeyPath: string,
+    private readonly keys: JwtKeySource,
     private readonly issuer: string,
     private readonly accessTokenExpiry: string = '15m',
     private readonly defaultAudience: string = 'authentication-api',
@@ -36,8 +37,8 @@ export class JoseTokenManager implements ITokenManager {
     if (this.privateKey && this.publicKey) return;
 
     const [privateKeyPem, publicKeyPem] = await Promise.all([
-      readFile(this.privateKeyPath, 'utf-8'),
-      readFile(this.publicKeyPath, 'utf-8'),
+      readPem(this.keys.privateKey),
+      readPem(this.keys.publicKey),
     ]);
 
     this.privateKey = await jose.importPKCS8(privateKeyPem, 'RS256');
@@ -50,6 +51,27 @@ export class JoseTokenManager implements ITokenManager {
     this.jwk.use = 'sig';
   }
 
+  /**
+   * Startup check: loads the keys, signs a probe JWT with the private key and
+   * verifies it with the public key. Never exposes key material in the error.
+   */
+  async verifyKeys(): Promise<void> {
+    try {
+      await this.loadKeys();
+      const probe = await new jose.SignJWT({ probe: true })
+        .setProtectedHeader({ alg: 'RS256', kid: 'auth-key-1' })
+        .setIssuedAt()
+        .setExpirationTime('1m')
+        .sign(this.privateKey!);
+      await jose.jwtVerify(probe, this.publicKey!, { algorithms: ['RS256'] });
+    } catch {
+      this.privateKey = null;
+      this.publicKey = null;
+      this.jwk = null;
+      throw new Error('JWT key pair is invalid or does not match');
+    }
+  }
+
   async generateAccessToken(payload: {
     sub: string;
     email: string;
@@ -59,6 +81,8 @@ export class JoseTokenManager implements ITokenManager {
     scopes?: string[];
     aud?: string;
     organizationId?: string;
+    orgRole?: OrgRole;
+    productId?: string;
   }): Promise<string> {
     await this.loadKeys();
 
@@ -71,6 +95,8 @@ export class JoseTokenManager implements ITokenManager {
       ...(payload.scopes ? { scopes: payload.scopes } : {}),
       ...(payload.sid ? { sid: payload.sid } : {}),
       ...(payload.organizationId ? { org_id: payload.organizationId } : {}),
+      ...(payload.orgRole ? { org_role: payload.orgRole } : {}),
+      ...(payload.productId ? { product_id: payload.productId } : {}),
       jti,
     })
       .setProtectedHeader({ alg: 'RS256', kid: 'auth-key-1' })
@@ -154,6 +180,8 @@ export class JoseTokenManager implements ITokenManager {
       || (!Array.isArray(payload.aud) && typeof payload.aud !== 'string')
       || (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || payload.scopes.some((scope) => typeof scope !== 'string')))
       || (payload.org_id !== undefined && typeof payload.org_id !== 'string')
+      || (payload.product_id !== undefined && typeof payload.product_id !== 'string')
+      || (payload.org_role !== undefined && !ORG_ROLES.has(payload.org_role as string))
     ) {
       throw new Error('Invalid access token type');
     }
@@ -165,6 +193,8 @@ export class JoseTokenManager implements ITokenManager {
       permissions: (payload.permissions as string[]) ?? undefined,
       sid: (payload.sid as string) ?? undefined,
       organizationId: (payload.org_id as string) ?? undefined,
+      orgRole: (payload.org_role as OrgRole) ?? undefined,
+      productId: (payload.product_id as string) ?? undefined,
       jti: payload.jti as string,
       iat: payload.iat as number,
       exp: payload.exp as number,

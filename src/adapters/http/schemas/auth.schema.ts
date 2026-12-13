@@ -136,6 +136,10 @@ export const RegisterResponseSchema = Type.Object({
 
 export const VerifyEmailBodySchema = Type.Object({
   token: Type.String({ description: 'Verification token received by email' }),
+  applicationId: Type.Optional(Type.String({
+    pattern: '^[a-z0-9][a-z0-9._-]{0,79}$',
+    description: 'Optional. When given, must match the application the token was issued for (mismatch returns 400 APPLICATION_MISMATCH); tokens issued without an application accept any.',
+  })),
 });
 export type VerifyEmailBody = Static<typeof VerifyEmailBodySchema>;
 
@@ -225,8 +229,15 @@ export const OrganizationTokenParamsSchema = Type.Object({
   orgId: Type.String({ minLength: 1, maxLength: 255 }),
 }, { additionalProperties: false });
 
+export const OrganizationTokenBodySchema = Type.Object({
+  productId: Type.Optional(Type.String({
+    pattern: '^[a-z0-9][a-z0-9._-]{0,79}$',
+    description: 'Product the token is scoped to. When omitted, the default product is used (legacy behavior).',
+  })),
+}, { additionalProperties: false });
+
 export const OrganizationTokenResponseSchema = Type.Object({
-  accessToken: Type.String({ description: 'RS256 token for the VetOrthoPlan API audience' }),
+  accessToken: Type.String({ description: 'RS256 token whose audience is the requested product (productId), or the default product when productId is omitted. Carries org_id and org_role (OWNER | ADMIN | MEMBER | VIEWER: the caller\'s membership role in the organization, re-read from the membership on every refresh)' }),
   refreshToken: Type.String({ description: 'Rotating refresh token bound to this organization' }),
   organizationId: Type.String(),
   expiresIn: Type.Integer({ minimum: 1 }),

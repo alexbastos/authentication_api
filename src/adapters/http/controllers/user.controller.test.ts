@@ -14,6 +14,7 @@ describe("UserController.update", () => {
 			unusedUseCase as never,
 			unusedUseCase as never,
 			5,
+			unusedUseCase as never,
 		);
 		const send = vi.fn();
 		const reply = {

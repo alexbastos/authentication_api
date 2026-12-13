@@ -9,12 +9,14 @@ import {
   InvalidVerificationTokenError,
   ExpiredVerificationTokenError,
   UserNotFoundError,
+  ApplicationMismatchError,
 } from '../../../domain/errors/domain-errors.js';
 import { WebhookEvent } from '../../../domain/entities/webhook.entity.js';
 import type { DispatchEventUseCase } from '../webhook/dispatch-event.use-case.js';
 
 export interface VerifyEmailInput {
   token: string;
+  applicationId?: string;
 }
 
 export interface VerifyEmailOutput {
@@ -43,6 +45,16 @@ export class VerifyEmailUseCase {
 
     if (verificationToken.isExpired) {
       throw new ExpiredVerificationTokenError();
+    }
+
+    // Only reached for a valid token (exists, unused, unexpired, right type), so a
+    // mismatch reveals nothing about invalid tokens.
+    if (
+      input.applicationId !== undefined &&
+      verificationToken.applicationId !== null &&
+      verificationToken.applicationId !== input.applicationId
+    ) {
+      throw new ApplicationMismatchError();
     }
 
     const user = await this.userRepository.findById(verificationToken.userId);

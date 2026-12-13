@@ -1,3 +1,4 @@
+import type { ApplicationContext } from '../../ports/application-registry.port.js';
 // ─── Use Case: Send Verification Email ────────────────────────────────────
 
 import crypto from 'node:crypto';
@@ -11,7 +12,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 export interface SendVerificationEmailInput {
   userId: string;
-  appUrl: string;
+  application: ApplicationContext;
   expiryHours: number;
 }
 
@@ -26,10 +27,12 @@ export class SendVerificationEmailUseCase {
     const user = await this.userRepository.findById(input.userId);
     if (!user) throw new UserNotFoundError(input.userId);
 
-    // Delete any existing pending verification token for this user
+    // Delete pending verification tokens of this user for the same application only
+    // (null = legacy, no application), so another application's link stays valid.
     await this.verificationTokenRepository.deleteByUserId(
       input.userId,
       VerificationTokenType.EMAIL_VERIFICATION,
+      input.application.id,
     );
 
     // Generate a secure random token
@@ -47,9 +50,10 @@ export class SendVerificationEmailUseCase {
       expiresAt,
       usedAt: null,
       createdAt: new Date(),
+      applicationId: input.application.id,
     });
 
     await this.verificationTokenRepository.create(verificationToken);
-    await this.emailService.sendVerificationEmail(user.email, user.name, rawToken);
+    await this.emailService.sendVerificationEmail(user.email, user.name, rawToken, input.application);
   }
 }

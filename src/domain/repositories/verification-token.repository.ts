@@ -6,6 +6,10 @@ export interface IVerificationTokenRepository {
   findByTokenHash(tokenHash: string, type: VerificationTokenType): Promise<VerificationToken | null>;
   findActiveByUserId(userId: string, type: VerificationTokenType): Promise<VerificationToken | null>;
   consume(id: string): Promise<boolean>;
-  deleteByUserId(userId: string, type: VerificationTokenType): Promise<void>;
+  /**
+   * `applicationId` omitted: delete every pending token of the type.
+   * `null`: only tokens without application (legacy). string: only that application's tokens.
+   */
+  deleteByUserId(userId: string, type: VerificationTokenType, applicationId?: string | null): Promise<void>;
   findLatestByUserIdAndType(userId: string, type: VerificationTokenType): Promise<VerificationToken | null>;
 }

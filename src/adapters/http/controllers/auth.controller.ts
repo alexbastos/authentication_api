@@ -22,6 +22,7 @@ import type {
   ResendVerificationBody,
 } from '../schemas/auth.schema.js';
 import { SocialProvider } from '../../../domain/entities/role.entity.js';
+import type { IApplicationRegistry } from '../../../application/ports/application-registry.port.js';
 import { resolveClientContext } from '../client-context.js';
 
 export class AuthController {
@@ -38,21 +39,20 @@ export class AuthController {
     private readonly requestPasswordResetUC: RequestPasswordResetUseCase,
     private readonly resetPasswordUC: ResetPasswordUseCase,
     private readonly changePasswordUC: ChangePasswordUseCase,
-    private readonly appUrl: string,
+    private readonly applicationRegistry: IApplicationRegistry,
     private readonly verificationTokenExpiryHours: number,
     private readonly passwordResetTokenExpiryHours: number,
     private readonly issueOrganizationTokenUC?: IssueOrganizationTokenUseCase,
-    private readonly authAppUrls: Record<string, string> = {},
   ) {}
 
   async register(request: FastifyRequest<{ Body: RegisterBody }>, reply: FastifyReply) {
-    const appUrl = this.selectAppUrl(request.body.applicationId);
-    if (!appUrl) return this.unconfiguredAppResponse(reply);
+    const application = this.applicationRegistry.resolve(request.body.applicationId);
+    if (!application) return this.unconfiguredAppResponse(reply);
     const result = await this.registerUserUC.execute({
       name: request.body.name,
       email: request.body.email,
       password: request.body.password,
-      appUrl,
+      application,
       verificationTokenExpiryHours: this.verificationTokenExpiryHours,
     });
 
@@ -95,7 +95,7 @@ export class AuthController {
   }
 
   async issueOrganizationToken(
-    request: FastifyRequest<{ Params: { orgId: string } }>,
+    request: FastifyRequest<{ Params: { orgId: string }; Body?: { productId?: string } | null }>,
     reply: FastifyReply,
   ) {
     if (!this.issueOrganizationTokenUC || !request.user) {
@@ -107,6 +107,7 @@ export class AuthController {
       email: request.user.email,
       role: request.user.role,
       organizationId: request.params.orgId,
+      productId: request.body?.productId,
       userAgent: client.userAgent,
       ipAddress: client.ipAddress,
     });
@@ -117,10 +118,6 @@ export class AuthController {
     reply.header('Cache-Control', 'no-store');
     reply.header('Pragma', 'no-cache');
     return reply.status(200).send(payload);
-  }
-
-  private selectAppUrl(applicationId?: string): string | undefined {
-    return applicationId ? this.authAppUrls[applicationId] : this.appUrl;
   }
 
   private unconfiguredAppResponse(reply: FastifyReply) {
@@ -160,19 +157,24 @@ export class AuthController {
   // ─── New Endpoints ────────────────────────────────────────────────────
 
   async verifyEmail(request: FastifyRequest<{ Body: VerifyEmailBody }>, reply: FastifyReply) {
+    const { applicationId } = request.body;
+    if (applicationId !== undefined && !this.applicationRegistry.isKnown(applicationId)) {
+      return this.unconfiguredAppResponse(reply);
+    }
     const result = await this.verifyEmailUC.execute({
       token: request.body.token,
+      applicationId: request.body.applicationId,
     });
 
     return reply.status(200).send(result);
   }
 
   async resendVerification(request: FastifyRequest<{ Body: ResendVerificationBody }>, reply: FastifyReply) {
-    const appUrl = this.selectAppUrl(request.body.applicationId);
-    if (!appUrl) return this.unconfiguredAppResponse(reply);
+    const application = this.applicationRegistry.resolve(request.body.applicationId);
+    if (!application) return this.unconfiguredAppResponse(reply);
     const result = await this.resendVerificationEmailUC.execute({
       email: request.body.email,
-      appUrl,
+      application,
       expiryHours: this.verificationTokenExpiryHours,
     });
 
@@ -180,11 +182,11 @@ export class AuthController {
   }
 
   async forgotPassword(request: FastifyRequest<{ Body: ForgotPasswordBody }>, reply: FastifyReply) {
-    const appUrl = this.selectAppUrl(request.body.applicationId);
-    if (!appUrl) return this.unconfiguredAppResponse(reply);
+    const application = this.applicationRegistry.resolve(request.body.applicationId);
+    if (!application) return this.unconfiguredAppResponse(reply);
     const result = await this.requestPasswordResetUC.execute({
       email: request.body.email,
-      appUrl,
+      application,
       expiryHours: this.passwordResetTokenExpiryHours,
     });
 

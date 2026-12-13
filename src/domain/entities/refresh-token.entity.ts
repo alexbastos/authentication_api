@@ -11,6 +11,7 @@ export interface RefreshTokenProps {
   deviceName: string | null;
   audience?: string;
   organizationId?: string | null;
+  productId?: string | null;
   expiresAt: Date;
   createdAt: Date;
   revokedAt: Date | null;
@@ -26,6 +27,7 @@ export class RefreshToken {
   readonly deviceName: string | null;
   readonly audience: string;
   readonly organizationId: string | null;
+  readonly productId: string | null;
   readonly expiresAt: Date;
   readonly createdAt: Date;
   private _revokedAt: Date | null;
@@ -40,6 +42,7 @@ export class RefreshToken {
     this.deviceName = props.deviceName;
     this.audience = props.audience ?? 'authentication-api';
     this.organizationId = props.organizationId ?? null;
+    this.productId = props.productId ?? null;
     this.expiresAt = props.expiresAt;
     this.createdAt = props.createdAt;
     this._revokedAt = props.revokedAt;

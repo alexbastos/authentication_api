@@ -11,6 +11,7 @@ export interface VerificationTokenProps {
   expiresAt: Date;
   usedAt: Date | null;
   createdAt: Date;
+  applicationId: string | null;
 }
 
 export class VerificationToken {
@@ -21,6 +22,7 @@ export class VerificationToken {
   readonly expiresAt: Date;
   private _usedAt: Date | null;
   readonly createdAt: Date;
+  readonly applicationId: string | null;
 
   constructor(props: VerificationTokenProps) {
     this.id = props.id;
@@ -30,6 +32,7 @@ export class VerificationToken {
     this.expiresAt = props.expiresAt;
     this._usedAt = props.usedAt;
     this.createdAt = props.createdAt;
+    this.applicationId = props.applicationId;
   }
 
   get usedAt(): Date | null {
@@ -61,6 +64,7 @@ export class VerificationToken {
       expiresAt: this.expiresAt,
       usedAt: this._usedAt,
       createdAt: this.createdAt,
+      applicationId: this.applicationId,
     };
   }
 }

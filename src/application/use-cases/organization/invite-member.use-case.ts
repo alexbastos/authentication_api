@@ -3,14 +3,17 @@
 import { v4 as uuidv4 } from 'uuid';
 import { randomBytes, createHash } from 'node:crypto';
 import type { IOrganizationRepository } from '../../../domain/repositories/organization.repository.js';
+import type { IApplicationRegistry } from '../../ports/application-registry.port.js';
 import type { IOrgInvitationRepository } from '../../../domain/repositories/org-invitation.repository.js';
-import { OrgInvitation } from '../../../domain/entities/org-invitation.entity.js';
+import { OrgInvitation, type OrgInvitationProps } from '../../../domain/entities/org-invitation.entity.js';
 import { OrgRole } from '../../../domain/entities/role.entity.js';
 import {
   OrganizationNotFoundError,
   NotOrganizationMemberError,
   InsufficientOrgRoleError,
   CannotAssignOwnerError,
+  IndividualAccountRestrictedError,
+  UnknownApplicationError,
 } from '../../../domain/errors/domain-errors.js';
 
 export interface InviteMemberInput {
@@ -18,12 +21,14 @@ export interface InviteMemberInput {
   requesterId: string;
   email: string;
   role?: OrgRole;
+  applicationId?: string;
 }
 
 export class InviteMemberUseCase {
   constructor(
     private readonly orgRepository: IOrganizationRepository,
     private readonly invitationRepository: IOrgInvitationRepository,
+    private readonly applicationRegistry: IApplicationRegistry,
   ) {}
 
   async execute(input: InviteMemberInput) {
@@ -40,6 +45,12 @@ export class InviteMemberUseCase {
     }
     if (member.role !== OrgRole.OWNER && member.role !== OrgRole.ADMIN) {
       throw new InsufficientOrgRoleError('ADMIN');
+    }
+    // Checked after authorization so outsiders cannot probe the account type.
+    if (org.isIndividual) throw new IndividualAccountRestrictedError();
+
+    if (input.applicationId !== undefined && !this.applicationRegistry.isKnown(input.applicationId)) {
+      throw new UnknownApplicationError();
     }
 
     // Generate token
@@ -58,13 +69,17 @@ export class InviteMemberUseCase {
       tokenHash,
       expiresAt,
       acceptedAt: null,
+      applicationId: input.applicationId ?? null,
       createdAt: new Date(),
     });
 
-    const created = await this.invitationRepository.create(invitation);
+    const created = await this.invitationRepository.createPending(invitation);
 
+    // The hash is a credential-equivalent: never leave the use case.
+    const safe: Partial<OrgInvitationProps> = created.toJSON();
+    delete safe.tokenHash;
     return {
-      ...created.toJSON(),
+      ...safe,
       token: plainToken, // Return plain token for email delivery
     };
   }

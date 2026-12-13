@@ -8,6 +8,7 @@ import {
   InsufficientOrgRoleError,
   CannotRemoveOwnerError,
   CannotAssignOwnerError,
+  IndividualAccountRestrictedError,
 } from '../../../domain/errors/domain-errors.js';
 
 export interface ChangeMemberRoleInput {
@@ -35,6 +36,8 @@ export class ChangeMemberRoleUseCase {
     if (requester.role !== OrgRole.OWNER) {
       throw new InsufficientOrgRoleError('OWNER');
     }
+    // Checked after authorization so outsiders cannot probe the account type.
+    if (org.isIndividual) throw new IndividualAccountRestrictedError();
 
     // Verify target exists
     const target = await this.orgRepository.findMember(input.orgId, input.targetUserId);

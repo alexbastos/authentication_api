@@ -116,6 +116,12 @@ export class InvalidVerificationTokenError extends DomainError {
   }
 }
 
+export class ApplicationMismatchError extends DomainError {
+  constructor() {
+    super('Verification token was issued for a different application', 'APPLICATION_MISMATCH');
+  }
+}
+
 export class ExpiredVerificationTokenError extends DomainError {
   constructor() {
     super('Verification token has expired. Please request a new one.', 'EXPIRED_VERIFICATION_TOKEN');
@@ -202,6 +208,12 @@ export class CannotAssignOwnerError extends DomainError {
 export class InvitationNotFoundError extends DomainError {
   constructor() {
     super('Invitation not found or invalid token', 'INVITATION_NOT_FOUND');
+  }
+}
+
+export class InvitationAlreadyPendingError extends DomainError {
+  constructor() {
+    super('A pending invitation already exists for this email in the organization', 'INVITATION_ALREADY_PENDING');
   }
 }
 
@@ -404,5 +416,51 @@ export class FileTooLargeError extends DomainError {
 export class InvalidFileContentError extends DomainError {
   constructor() {
     super('File content does not match the declared type', 'INVALID_FILE_CONTENT');
+  }
+}
+
+// ─── Onboarding Errors ──────────────────────────────────────────────────
+
+export class OnboardingAlreadyCompletedError extends DomainError {
+  constructor() {
+    super('Onboarding has already been completed', 'ONBOARDING_ALREADY_COMPLETED');
+  }
+}
+
+export class IndividualAccountRestrictedError extends DomainError {
+  constructor() {
+    super('This operation is not available for individual accounts', 'INDIVIDUAL_ACCOUNT_RESTRICTED');
+  }
+}
+
+// ─── Product Entry Errors ───────────────────────────────────────────────
+
+export class UnknownApplicationError extends DomainError {
+  constructor() {
+    super('The requested application has no configured account email URL', 'AUTH_APP_URL_UNCONFIGURED');
+  }
+}
+
+export class UnknownProductError extends DomainError {
+  constructor() {
+    super('Unknown product', 'UNKNOWN_PRODUCT');
+  }
+}
+
+export class ProductNotAllowedForApplicationError extends DomainError {
+  constructor() {
+    super('This product is not available for the requested application', 'PRODUCT_NOT_ALLOWED_FOR_APPLICATION');
+  }
+}
+
+export class ProductNotEnabledError extends DomainError {
+  constructor() {
+    super('The organization has not entered this product', 'PRODUCT_NOT_ENABLED');
+  }
+}
+
+export class ProductTermsNotAcceptedError extends DomainError {
+  constructor() {
+    super('The terms of this product must be accepted', 'PRODUCT_TERMS_NOT_ACCEPTED');
   }
 }

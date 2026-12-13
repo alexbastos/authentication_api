@@ -10,6 +10,7 @@ import {
   InvitationAlreadyAcceptedError,
   InvitationEmailMismatchError,
   UserNotFoundError,
+  IndividualAccountRestrictedError,
 } from '../../../domain/errors/domain-errors.js';
 
 export interface AcceptInvitationInput {
@@ -32,6 +33,11 @@ export class AcceptInvitationUseCase {
       throw new InvitationNotFoundError();
     }
 
+    // Revoked looks exactly like an unknown token.
+    if (invitation.isRevoked) {
+      throw new InvitationNotFoundError();
+    }
+
     if (invitation.isAccepted) {
       throw new InvitationAlreadyAcceptedError();
     }
@@ -45,6 +51,11 @@ export class AcceptInvitationUseCase {
     if (user.email.toLowerCase().trim() !== invitation.email.toLowerCase().trim()) {
       throw new InvitationEmailMismatchError();
     }
+
+    // Fast path for invitations issued before the organization became INDIVIDUAL; the
+    // repository re-checks the type inside the accepting transaction (authoritative).
+    const org = await this.orgRepository.findById(invitation.organizationId);
+    if (org?.isIndividual) throw new IndividualAccountRestrictedError();
 
     const accepted = await this.invitationRepository.acceptAndAddMember({
       invitationId: invitation.id,

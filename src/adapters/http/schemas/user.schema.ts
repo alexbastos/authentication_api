@@ -28,6 +28,12 @@ export const UserProfileSchema = Type.Object({
 
 // ─── User Response ──────────────────────────────────────────────────────
 
+export const OnboardingStatusSchema = Type.Object({
+  status: Type.String({ enum: ['pending', 'completed'] }),
+  completedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  pendingInvitations: Type.Optional(Type.Integer({ minimum: 0, description: 'Count of valid pending invitations (only when pending)' })),
+});
+
 export const UserResponseSchema = Type.Object({
   id: Type.String(),
   name: Type.String(),
@@ -40,6 +46,11 @@ export const UserResponseSchema = Type.Object({
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),
 });
+
+export const CurrentUserResponseSchema = Type.Composite([
+  UserResponseSchema,
+  Type.Object({ onboarding: OnboardingStatusSchema }),
+]);
 
 // ─── Update User ────────────────────────────────────────────────────────
 
