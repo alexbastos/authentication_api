@@ -1,8 +1,10 @@
 // ─── Prisma Client App Repository ─────────────────────────────────────────
 
 import type { PrismaClient } from '@prisma/client';
-import type { IClientAppRepository } from '../../../domain/repositories/client-app.repository.js';
+import type { ClientAppAudit, ClientAppPatch, IClientAppRepository } from '../../../domain/repositories/client-app.repository.js';
 import { ClientApp } from '../../../domain/entities/client-app.entity.js';
+import { ConfigNotFoundError, VersionConflictError } from '../../../domain/errors/domain-errors.js';
+import { writeAuditEvent } from './admin-audit.writer.js';
 
 export class PrismaClientAppRepository implements IClientAppRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -62,6 +64,33 @@ export class PrismaClientAppRepository implements IClientAppRepository {
     return this.toDomain(record);
   }
 
+  async updateWithVersion(
+    id: string,
+    expectedVersion: number,
+    patch: ClientAppPatch,
+    audit: ClientAppAudit,
+  ): Promise<ClientApp> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.clientApp.updateMany({
+        where: { id, version: expectedVersion },
+        data: {
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.redirectUrls !== undefined ? { redirectUrls: patch.redirectUrls } : {}),
+          ...(patch.scopes !== undefined ? { scopes: patch.scopes } : {}),
+          version: { increment: 1 },
+        },
+      });
+      if (count === 0) {
+        const exists = await tx.clientApp.findUnique({ where: { id }, select: { id: true } });
+        if (!exists) throw new ConfigNotFoundError('client_app', id);
+        throw new VersionConflictError();
+      }
+      const row = await tx.clientApp.findUniqueOrThrow({ where: { id } });
+      await writeAuditEvent(tx, { ...audit, targetType: 'client_app', targetId: id });
+      return this.toDomain(row);
+    });
+  }
+
   private toDomain(record: any): ClientApp {
     return new ClientApp({
       id: record.id,
@@ -74,6 +103,7 @@ export class PrismaClientAppRepository implements IClientAppRepository {
       scopes: record.scopes,
       tokenEndpointAuth: record.tokenEndpointAuth,
       serviceAudience: record.serviceAudience ?? null,
+      version: record.version,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     });

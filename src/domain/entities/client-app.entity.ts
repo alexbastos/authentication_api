@@ -12,6 +12,7 @@ export interface ClientAppProps {
   scopes: string[];
   tokenEndpointAuth: string;
   serviceAudience?: string | null;
+  version?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,6 +28,7 @@ export class ClientApp {
   private _scopes: string[];
   private _tokenEndpointAuth: string;
   private _serviceAudience: string | null;
+  readonly version: number;
   readonly createdAt: Date;
   private _updatedAt: Date;
 
@@ -41,6 +43,7 @@ export class ClientApp {
     this._scopes = props.scopes;
     this._tokenEndpointAuth = props.tokenEndpointAuth;
     this._serviceAudience = props.serviceAudience ?? null;
+    this.version = props.version ?? 1;
     this.createdAt = props.createdAt;
     this._updatedAt = props.updatedAt;
   }
@@ -82,6 +85,7 @@ export class ClientApp {
       scopes: [...this._scopes],
       tokenEndpointAuth: this._tokenEndpointAuth,
       serviceAudience: this._serviceAudience,
+      version: this.version,
       createdAt: this.createdAt,
       updatedAt: this._updatedAt,
     };

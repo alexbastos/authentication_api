@@ -9,6 +9,8 @@ import type { Role } from '../../../domain/entities/role.entity.js';
 import { assertGlobalAdmin } from '../../services/global-authorization.service.js';
 import { InvalidRedirectUriError, InvalidServiceClientError } from '../../../domain/errors/domain-errors.js';
 
+import { validateRedirectUrls } from './redirect-url-validator.js';
+
 const SERVICE_SCOPE_PATTERN = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*:[a-z0-9-]+$/;
 const SERVICE_AUTH_METHODS = ['client_secret_basic', 'client_secret_post'];
 
@@ -50,19 +52,7 @@ export class RegisterClientAppUseCase {
     if (!input.grantTypes?.includes('client_credentials') && input.redirectUrls.length === 0) {
       throw new InvalidRedirectUriError();
     }
-    for (const value of input.redirectUrls) {
-      let redirectUrl: URL;
-      try {
-        redirectUrl = new URL(value);
-      } catch {
-        throw new InvalidRedirectUriError();
-      }
-      const isLoopbackHttp = redirectUrl.protocol === 'http:'
-        && (redirectUrl.hostname === '127.0.0.1' || redirectUrl.hostname === '::1');
-      if ((redirectUrl.protocol !== 'https:' && !isLoopbackHttp) || redirectUrl.hash) {
-        throw new InvalidRedirectUriError();
-      }
-    }
+    if (validateRedirectUrls(input.redirectUrls) !== null) throw new InvalidRedirectUriError();
 
     const tokenEndpointAuth = input.tokenEndpointAuth ?? 'client_secret_post';
     // Generate unique client credentials

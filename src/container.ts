@@ -58,6 +58,8 @@ import { UploadAvatarUseCase } from './application/use-cases/user/upload-avatar.
 import { DeleteAvatarUseCase } from './application/use-cases/user/delete-avatar.use-case.js';
 // Use Cases — Client App
 import { RegisterClientAppUseCase } from './application/use-cases/client-app/register-client-app.use-case.js';
+import { GetClientAppUseCase, ClientAppHistoryUseCase } from './application/use-cases/client-app/get-client-app.use-case.js';
+import { UpdateClientAppUseCase } from './application/use-cases/client-app/update-client-app.use-case.js';
 import { ListClientAppsUseCase } from './application/use-cases/client-app/list-client-apps.use-case.js';
 // Use Cases — Session
 import { ListSessionsUseCase } from './application/use-cases/session/list-sessions.use-case.js';
@@ -513,7 +515,13 @@ export function createContainer(env: Env): Container {
     uploadAvatarUC, deleteAvatarUC, env.AVATAR_MAX_SIZE_MB,
     getOnboardingStatusUC,
   );
-  const clientAppController = new ClientAppController(registerClientAppUC, listClientAppsUC);
+  const clientAppController = new ClientAppController(
+    registerClientAppUC,
+    listClientAppsUC,
+    new GetClientAppUseCase(clientAppRepository),
+    new UpdateClientAppUseCase(clientAppRepository),
+    new ClientAppHistoryUseCase(clientAppRepository, adminConfigRepository),
+  );
   const envApplicationRegistry = new EnvApplicationRegistry({
     applications: env.AUTH_APPLICATIONS ?? {},
     legacyAppUrls: env.AUTH_APP_URLS,

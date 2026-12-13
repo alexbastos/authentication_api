@@ -23,6 +23,9 @@ class InMemoryClientAppRepository implements IClientAppRepository {
 	async update(clientApp: ClientApp) {
 		return clientApp;
 	}
+	async updateWithVersion(): Promise<ClientApp> {
+		throw new Error("not used");
+	}
 }
 
 const hasher: IHasher = {

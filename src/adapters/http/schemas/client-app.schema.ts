@@ -42,3 +42,44 @@ export const ClientAppListResponseSchema = Type.Array(Type.Object({
   tokenEndpointAuth: Type.String(),
   createdAt: Type.String({ format: 'date-time' }),
 }));
+
+export const ClientAppIdParamsSchema = Type.Object(
+  { id: Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }) },
+  { additionalProperties: false },
+);
+export type ClientAppIdParams = Static<typeof ClientAppIdParamsSchema>;
+
+export const UpdateClientAppBodySchema = Type.Object(
+  {
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    redirectUrls: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 2048 }), { maxItems: 50 })),
+    scopes: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { maxItems: 50 })),
+  },
+  { additionalProperties: false, minProperties: 1 },
+);
+export type UpdateClientAppBody = Static<typeof UpdateClientAppBodySchema>;
+
+/** Explicit and closed: anything not listed here (e.g. clientSecret) is stripped on serialization. */
+export const ClientAppDetailResponseSchema = Type.Object(
+  {
+    id: Type.String(),
+    name: Type.String(),
+    clientId: Type.String(),
+    redirectUrls: Type.Array(Type.String()),
+    grantTypes: Type.Array(Type.String()),
+    scopes: Type.Array(Type.String()),
+    tokenEndpointAuth: Type.String(),
+    serviceAudience: Type.Union([Type.String(), Type.Null()]),
+    isActive: Type.Boolean(),
+    createdAt: Type.String({ format: 'date-time' }),
+    updatedAt: Type.String({ format: 'date-time' }),
+    version: Type.Integer(),
+  },
+  { additionalProperties: false },
+);
+
+export const ClientAppHistoryQuerySchema = Type.Object(
+  { limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 20 })) },
+  { additionalProperties: false },
+);
+export type ClientAppHistoryQuery = Static<typeof ClientAppHistoryQuerySchema>;
