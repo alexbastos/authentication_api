@@ -210,6 +210,7 @@ const envSchema = z.object({
   MFA_ISSUER_NAME: z.string().default('AuthenticationAPI'),
   MFA_CODE_TTL_MINUTES: z.coerce.number().int().min(1).max(30).default(10),
   MFA_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  ADMIN_MFA_REQUIRED: booleanFromString.default(true),
   DATA_ENCRYPTION_KEY: optionalEncryptionKey,
 
   // Avatar / S3 Storage
@@ -254,6 +255,9 @@ const envSchema = z.object({
       path: ['DATA_ENCRYPTION_KEY'],
       message: 'Required in production to encrypt MFA and webhook secrets at rest',
     });
+  }
+  if (env.NODE_ENV === 'production' && !env.ADMIN_MFA_REQUIRED) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['ADMIN_MFA_REQUIRED'], message: 'ADMIN_MFA_REQUIRED cannot be false in production' });
   }
   for (const key of ['TERMS_VERSION', 'PRIVACY_VERSION'] as const) {
     if (env.NODE_ENV === 'production' && !env[key]) {

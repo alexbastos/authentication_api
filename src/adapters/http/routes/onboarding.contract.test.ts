@@ -78,6 +78,7 @@ beforeAll(async () => {
 			mfaController: unusedController,
 			onboardingController: new OnboardingController({ execute } as never),
 			authMiddleware,
+			mfaRequiredMiddleware: vi.fn(),
 			orgRepository: unusedController,
 		} as never,
 	);

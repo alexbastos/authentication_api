@@ -92,6 +92,7 @@ export class CompleteMfaLoginUseCase {
 		const ipAddress = input.ipAddress ?? null;
 		const location = this.geoIpService?.lookup(ipAddress ?? "") ?? null;
 
+		const mfaVerifiedAt = new Date();
 		let sessionId: string | undefined;
 		if (this.sessionRepository) {
 			const session = new Session({
@@ -106,6 +107,7 @@ export class CompleteMfaLoginUseCase {
 				lastSeenAt: new Date(),
 				expiresAt,
 				revokedAt: null,
+				mfaVerifiedAt,
 			});
 			await this.sessionRepository.create(session);
 			sessionId = session.id;
@@ -117,6 +119,7 @@ export class CompleteMfaLoginUseCase {
 			role: user.role,
 			sid: sessionId,
 			aud: this.defaultAudience,
+			amr: ["pwd", "mfa"],
 		});
 		const refreshTokenValue = this.tokenManager.generateRefreshToken();
 		await this.refreshTokenRepository.create(

@@ -74,6 +74,7 @@ async function createApp(uploadExecute = vi.fn(), avatarMaxSizeMB = 5) {
 			},
 			userController,
 			authMiddleware,
+			mfaRequiredMiddleware: vi.fn(),
 			authController: unusedController,
 			clientAppController: unusedController,
 			sessionController: unusedController,

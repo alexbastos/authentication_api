@@ -100,6 +100,7 @@ beforeAll(async () => {
 			oauthController: unusedController,
 			mfaController: unusedController,
 			authMiddleware: vi.fn(),
+			mfaRequiredMiddleware: vi.fn(),
 			orgRepository: unusedController,
 		} as never,
 	);

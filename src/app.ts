@@ -372,7 +372,7 @@ Authorization: Bearer <access_token>
   // ─── Routes ─────────────────────────────────────────────────────────
   registerAuthRoutes(app, container.authController, container.authMiddleware);
   registerUserRoutes(app, container.userController, container.authMiddleware);
-  registerClientAppRoutes(app, container.clientAppController, container.authMiddleware);
+  registerClientAppRoutes(app, container.clientAppController, container.authMiddleware, container.mfaRequiredMiddleware);
   registerSessionRoutes(app, container.sessionController, container.authMiddleware);
   registerOrganizationRoutes(app, container.organizationController, container.authMiddleware);
   registerRbacRoutes(app, container.rbacController, container.authMiddleware);

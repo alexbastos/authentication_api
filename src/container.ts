@@ -136,6 +136,7 @@ import { OnboardingController } from './adapters/http/controllers/onboarding.con
 
 // Middleware
 import { createAuthMiddleware } from './adapters/http/middlewares/auth.middleware.js';
+import { createMfaRequiredMiddleware } from './adapters/http/middlewares/mfa-required.middleware.js';
 
 export interface Container {
   // Infrastructure
@@ -163,6 +164,7 @@ export interface Container {
   // Middleware
   authMiddleware: ReturnType<typeof createAuthMiddleware>;
   oauthAuthMiddleware: ReturnType<typeof createAuthMiddleware>;
+  mfaRequiredMiddleware: ReturnType<typeof createMfaRequiredMiddleware>;
 
   // Lifecycle
   shutdown: () => Promise<void>;
@@ -452,6 +454,8 @@ export function createContainer(env: Env): Container {
     { allowAnyAudience: true },
   );
 
+  const mfaRequiredMiddleware = createMfaRequiredMiddleware({ required: env.ADMIN_MFA_REQUIRED });
+
   // ─── Controllers ────────────────────────────────────────────────────
 
   const enterProductUC = new EnterProductUseCase(
@@ -531,6 +535,7 @@ export function createContainer(env: Env): Container {
     completeOnboardingUseCase: completeOnboardingUC,
     authMiddleware,
     oauthAuthMiddleware,
+    mfaRequiredMiddleware,
     shutdown,
   };
 }

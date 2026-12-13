@@ -336,6 +336,16 @@ describe("parseEnv document versions", () => {
 		expect(dev.success && [dev.data.TERMS_VERSION, dev.data.PRIVACY_VERSION]).toEqual(["2026-12", "2026-11"]);
 	});
 
+	it("rejects ADMIN_MFA_REQUIRED=false in production and allows it elsewhere", () => {
+		expect(
+			issuesFor({ ...base, NODE_ENV: "production", ADMIN_MFA_REQUIRED: "false" }),
+		).toContain("ADMIN_MFA_REQUIRED");
+		const dev = parseEnv({ ...base, ADMIN_MFA_REQUIRED: "false" });
+		expect(dev.success && dev.data.ADMIN_MFA_REQUIRED).toBe(false);
+		const def = parseEnv(base);
+		expect(def.success && def.data.ADMIN_MFA_REQUIRED).toBe(true);
+	});
+
 	it("is optional outside production", () => {
 		const result = parseEnv({ ...base, TERMS_VERSION: "" });
 		expect(result.success).toBe(true);

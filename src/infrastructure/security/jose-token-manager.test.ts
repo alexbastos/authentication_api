@@ -247,6 +247,20 @@ describe("JoseTokenManager product_id claim", () => {
 	});
 });
 
+describe("JoseTokenManager amr claim", () => {
+	it("jose_round_trips_amr_claim", async () => {
+		const { manager } = await createManager();
+		const base = { sub: "u", email: "u@example.com", role: Role.ADMIN };
+		const withAmr = await manager.generateAccessToken({ ...base, amr: ["pwd", "mfa"] });
+		const without = await manager.generateAccessToken(base);
+
+		expect(jose.decodeJwt(withAmr).amr).toEqual(["pwd", "mfa"]);
+		expect(jose.decodeJwt(without)).not.toHaveProperty("amr");
+		await expect(manager.verifyAccessToken(withAmr)).resolves.toMatchObject({ amr: ["pwd", "mfa"] });
+		expect((await manager.verifyAccessToken(without)).amr).toBeUndefined();
+	});
+});
+
 describe("JoseTokenManager org_role claim", () => {
 	const base = { sub: "u", email: "u@example.com", role: Role.USER, aud: "aud-b" };
 

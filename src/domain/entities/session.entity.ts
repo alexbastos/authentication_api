@@ -20,6 +20,7 @@ export interface SessionProps {
   lastSeenAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
+  mfaVerifiedAt?: Date | null;
 }
 
 export class Session {
@@ -34,6 +35,7 @@ export class Session {
   private _lastSeenAt: Date;
   readonly expiresAt: Date;
   private _revokedAt: Date | null;
+  readonly mfaVerifiedAt: Date | null;
 
   constructor(props: SessionProps) {
     this.id = props.id;
@@ -47,6 +49,7 @@ export class Session {
     this._lastSeenAt = props.lastSeenAt;
     this.expiresAt = props.expiresAt;
     this._revokedAt = props.revokedAt;
+    this.mfaVerifiedAt = props.mfaVerifiedAt ?? null;
   }
 
   get ipAddress(): string | null {

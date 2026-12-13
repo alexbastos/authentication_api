@@ -18,6 +18,7 @@ export interface TokenPayload {
   orgRole?: OrgRole;  // Membership role in organizationId (claim org_role)
   productId?: string;
   scopes?: string[];
+  amr?: string[];     // Authentication methods; ["pwd","mfa"] only for MFA-verified sessions
   tokenUse: 'access';
 }
 
@@ -59,6 +60,7 @@ export interface ITokenManager {
     organizationId?: string;
     orgRole?: OrgRole;
     productId?: string;
+    amr?: string[];
   }): Promise<string>;
   generateServiceToken(payload: {
     clientId: string;

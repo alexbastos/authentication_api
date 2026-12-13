@@ -115,6 +115,7 @@ export class RefreshTokenUseCase {
 
     // 5. Update session activity (lastSeenAt, IP, location)
     let sessionId: string | undefined;
+    let mfaVerified = false;
     if (this.sessionRepository) {
       const session = await this.sessionRepository.findByFamily(existingToken.family);
       if (!session || !session.isActive || session.userId !== user.id) {
@@ -128,6 +129,7 @@ export class RefreshTokenUseCase {
         lastSeenAt: new Date(),
       });
       sessionId = session.id;
+      mfaVerified = session.mfaVerifiedAt != null;
     }
 
     // 6. Rotate in one database transaction. Only one concurrent request can
@@ -168,6 +170,7 @@ export class RefreshTokenUseCase {
       organizationId: existingToken.organizationId ?? undefined,
       ...(orgRole ? { orgRole } : {}),
       productId: existingToken.productId ?? undefined,
+      ...(mfaVerified ? { amr: ['pwd', 'mfa'] } : {}),
     });
 
     return {

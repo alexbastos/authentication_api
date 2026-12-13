@@ -53,6 +53,7 @@ async function createApp(options?: {
 			mfaController: unusedController,
 			authMiddleware: vi.fn(),
 			oauthAuthMiddleware: vi.fn(),
+			mfaRequiredMiddleware: vi.fn(),
 			orgRepository: unusedController,
 		} as never,
 	);

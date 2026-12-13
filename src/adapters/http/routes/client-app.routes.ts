@@ -15,12 +15,13 @@ export function registerClientAppRoutes(
   app: FastifyInstance,
   controller: ClientAppController,
   authMiddleware: preHandlerHookHandler,
+  mfaRequiredMiddleware: preHandlerHookHandler,
 ) {
   // ─── POST /authentication_api/api/v1/client-apps ───────────────────────────────────────
   app.route({
     method: 'POST',
     url: '/authentication_api/api/v1/client-apps',
-    preHandler: [authMiddleware, createRoleMiddleware(Role.ADMIN)],
+    preHandler: [authMiddleware, createRoleMiddleware(Role.ADMIN), mfaRequiredMiddleware],
     schema: {
       tags: ['Client Apps'],
       summary: 'Register a new client application (Admin only)',
@@ -40,7 +41,7 @@ export function registerClientAppRoutes(
   app.route({
     method: 'GET',
     url: '/authentication_api/api/v1/client-apps',
-    preHandler: [authMiddleware, createRoleMiddleware(Role.ADMIN)],
+    preHandler: [authMiddleware, createRoleMiddleware(Role.ADMIN), mfaRequiredMiddleware],
     schema: {
       tags: ['Client Apps'],
       summary: 'List all client applications (Admin only)',

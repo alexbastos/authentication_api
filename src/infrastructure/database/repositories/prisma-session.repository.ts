@@ -24,6 +24,7 @@ export class PrismaSessionRepository implements ISessionRepository {
         lastSeenAt: session.lastSeenAt,
         expiresAt: session.expiresAt,
         revokedAt: session.revokedAt,
+        mfaVerifiedAt: session.mfaVerifiedAt,
       },
     });
 
@@ -124,6 +125,7 @@ export class PrismaSessionRepository implements ISessionRepository {
       lastSeenAt: record.lastSeenAt,
       expiresAt: record.expiresAt,
       revokedAt: record.revokedAt,
+      mfaVerifiedAt: record.mfaVerifiedAt ?? null,
     });
   }
 }

@@ -84,6 +84,7 @@ export class JoseTokenManager implements ITokenManager {
     organizationId?: string;
     orgRole?: OrgRole;
     productId?: string;
+    amr?: string[];
   }): Promise<string> {
     await this.loadKeys();
 
@@ -98,6 +99,7 @@ export class JoseTokenManager implements ITokenManager {
       ...(payload.organizationId ? { org_id: payload.organizationId } : {}),
       ...(payload.orgRole ? { org_role: payload.orgRole } : {}),
       ...(payload.productId ? { product_id: payload.productId } : {}),
+      ...(payload.amr ? { amr: payload.amr } : {}),
       jti,
     })
       .setProtectedHeader({ alg: 'RS256', kid: 'auth-key-1' })
@@ -205,6 +207,7 @@ export class JoseTokenManager implements ITokenManager {
       || typeof payload.iss !== 'string'
       || (!Array.isArray(payload.aud) && typeof payload.aud !== 'string')
       || (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || payload.scopes.some((scope) => typeof scope !== 'string')))
+      || (payload.amr !== undefined && (!Array.isArray(payload.amr) || payload.amr.some((method) => typeof method !== 'string')))
       || (payload.org_id !== undefined && typeof payload.org_id !== 'string')
       || (payload.product_id !== undefined && typeof payload.product_id !== 'string')
       || (payload.org_role !== undefined && !ORG_ROLES.has(payload.org_role as string))
@@ -227,6 +230,7 @@ export class JoseTokenManager implements ITokenManager {
       iss: payload.iss as string,
       aud: Array.isArray(payload.aud) ? payload.aud[0] : payload.aud,
       scopes: payload.scopes as string[] | undefined,
+      amr: payload.amr as string[] | undefined,
       tokenUse: 'access',
     };
   }
