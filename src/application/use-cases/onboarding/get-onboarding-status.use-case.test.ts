@@ -22,22 +22,34 @@ function makeUser(overrides: Partial<{ passwordHash: string | null; onboardingCo
   });
 }
 
-function setup(user: User | null, pending = 0) {
+function setup(user: User | null, pending = 0, onboardingEnabled = true) {
   const findById = vi.fn().mockResolvedValue(user);
   const countPendingByEmail = vi.fn().mockResolvedValue(pending);
   const uc = new GetOnboardingStatusUseCase(
     { findById } as unknown as IUserRepository,
     { countPendingByEmail } as unknown as IOrgInvitationRepository,
+    { onboardingEnabled },
   );
   return { uc, findById, countPendingByEmail };
 }
 
 describe('GetOnboardingStatusUseCase', () => {
+  it('pending with the switch off is unavailable', async () => {
+    const { uc } = setup(makeUser(), 1, false);
+    await expect(uc.execute('user-1')).resolves.toMatchObject({ status: 'pending', available: false });
+  });
+
+  it('completed stays available even with the switch off', async () => {
+    const { uc } = setup(makeUser({ onboardingCompletedAt: new Date('2026-12-12T10:00:00.000Z') }), 0, false);
+    await expect(uc.execute('user-1')).resolves.toMatchObject({ status: 'completed', available: true });
+  });
+
   it('returns pending with the pending invitation count', async () => {
     const { uc, countPendingByEmail } = setup(makeUser(), 2);
     await expect(uc.execute('user-1')).resolves.toEqual({
       status: 'pending',
       completedAt: null,
+      available: true,
       pendingInvitations: 2,
     });
     expect(countPendingByEmail).toHaveBeenCalledWith('ana@example.com');
@@ -49,7 +61,11 @@ describe('GetOnboardingStatusUseCase', () => {
       3,
     );
     const result = await uc.execute('user-1');
-    expect(result).toEqual({ status: 'completed', completedAt: '2026-12-12T10:00:00.000Z' });
+    expect(result).toEqual({
+      status: 'completed',
+      completedAt: '2026-12-12T10:00:00.000Z',
+      available: true,
+    });
     expect('pendingInvitations' in result).toBe(false);
     expect(countPendingByEmail).not.toHaveBeenCalled();
   });
@@ -59,6 +75,7 @@ describe('GetOnboardingStatusUseCase', () => {
     await expect(uc.execute('user-1')).resolves.toEqual({
       status: 'pending',
       completedAt: null,
+      available: true,
       pendingInvitations: 0,
     });
   });

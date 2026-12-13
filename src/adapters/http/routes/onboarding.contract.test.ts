@@ -4,6 +4,7 @@ import { buildApp } from "../../../app.js";
 import {
 	EmailNotVerifiedError,
 	OnboardingAlreadyCompletedError,
+	OnboardingPausedError,
 } from "../../../domain/errors/domain-errors.js";
 import { OnboardingController } from "../controllers/onboarding.controller.js";
 
@@ -95,6 +96,14 @@ beforeEach(() => {
 });
 
 describe("POST /onboarding contract", () => {
+	it("returns 503 ONBOARDING_PAUSED when the switch is off, after authentication", async () => {
+		execute.mockRejectedValue(new OnboardingPausedError());
+		const res = await post(individual);
+		expect(res.statusCode).toBe(503);
+		expect(res.json().code).toBe("ONBOARDING_PAUSED");
+		expect((await post(individual, false)).statusCode).toBe(401);
+	});
+
 	it("rejects unauthenticated requests with 401", async () => {
 		const res = await post(individual, false);
 		expect(res.statusCode).toBe(401);

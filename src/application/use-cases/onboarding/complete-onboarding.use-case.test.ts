@@ -4,6 +4,7 @@ import { Role, UserStatus } from '../../../domain/entities/role.entity.js';
 import {
   EmailNotVerifiedError,
   OnboardingAlreadyCompletedError,
+  OnboardingPausedError,
   UserNotFoundError,
 } from '../../../domain/errors/domain-errors.js';
 import type { IUserRepository } from '../../../domain/repositories/user.repository.js';
@@ -32,15 +33,18 @@ function makeUser(overrides: Partial<{ emailVerified: boolean; onboardingComplet
   });
 }
 
-function setup(user: User | null = makeUser()) {
-  const users = { findById: vi.fn().mockResolvedValue(user) } as unknown as IUserRepository;
+function setup(user: User | null = makeUser(), onboardingEnabled = true) {
+  const findById = vi.fn().mockResolvedValue(user);
+  const users = { findById } as unknown as IUserRepository;
   const complete = vi.fn(async (cmd: CompleteOnboardingCommand): Promise<CompleteOnboardingResult> => ({
     organization: { id: 'org-1', name: cmd.organization.name, type: cmd.organization.type, plan: 'STARTER' },
     completedAt: COMPLETED_AT,
   }));
   const onboarding: IOnboardingRepository = { complete };
-  const useCase = new CompleteOnboardingUseCase(users, onboarding, { terms: '2026-12', privacy: '2026-12' });
-  return { useCase, complete };
+  const useCase = new CompleteOnboardingUseCase(users, onboarding, { terms: '2026-12', privacy: '2026-12' }, {
+    onboardingEnabled,
+  });
+  return { useCase, complete, findById };
 }
 
 const individual: CompleteOnboardingInput = {
@@ -70,6 +74,13 @@ const organization: CompleteOnboardingInput = {
 };
 
 describe('CompleteOnboardingUseCase', () => {
+  it('paused_throws_before_any_read', async () => {
+    const { useCase, complete, findById } = setup(makeUser(), false);
+    await expect(useCase.execute(individual)).rejects.toBeInstanceOf(OnboardingPausedError);
+    expect(findById).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('INDIVIDUAL: names the organization after the user and updates the user name', async () => {
     const { useCase, complete } = setup();
     await useCase.execute(individual);

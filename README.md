@@ -244,6 +244,7 @@ Se o banco estiver indisponível, a API mantém o último snapshot bom (ou o amb
 | `APPLICATION_CONFIG_REFRESH_SECONDS` | Intervalo (5..300) em que cada réplica recarrega o snapshot do banco. A réplica que recebe a escrita atualiza na hora; as demais só enxergam a mudança após até esse intervalo | `30` |
 | `EMAIL_ALLOWED_SENDER_DOMAINS` | Domínios permitidos em `fromAddress`, separados por vírgula. Em produção o domínio do remetente precisa estar na lista | vazio |
 | `ADMIN_MFA_REQUIRED` | Exige MFA nas rotas administrativas. Só aceita `false` fora de produção; em produção a API não sobe com `false` | `true` |
+| `ONBOARDING_ENABLED` | Liga/desliga o onboarding. Com `false`, `POST /onboarding` responde `503 ONBOARDING_PAUSED` e `onboarding.available` em `/users/me` fica `false` enquanto o onboarding estiver pendente | `true` |
 
 ### MFA do administrador
 

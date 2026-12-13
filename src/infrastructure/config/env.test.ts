@@ -346,6 +346,14 @@ describe("parseEnv document versions", () => {
 		expect(def.success && def.data.ADMIN_MFA_REQUIRED).toBe(true);
 	});
 
+	it("parses ONBOARDING_ENABLED with default true", () => {
+		const def = parseEnv(base);
+		expect(def.success && def.data.ONBOARDING_ENABLED).toBe(true);
+		const off = parseEnv({ ...base, ONBOARDING_ENABLED: "false" });
+		expect(off.success && off.data.ONBOARDING_ENABLED).toBe(false);
+		expect(issuesFor({ ...base, ONBOARDING_ENABLED: "maybe" })).toContain("ONBOARDING_ENABLED");
+	});
+
 	it("is optional outside production", () => {
 		const result = parseEnv({ ...base, TERMS_VERSION: "" });
 		expect(result.success).toBe(true);

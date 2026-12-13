@@ -31,6 +31,7 @@ export function registerOnboardingRoutes(
         401: OnboardingErrorResponseSchema(401, ['MISSING_TOKEN', 'INVALID_TOKEN', 'TOKEN_REVOKED', 'USER_INACTIVE', 'SESSION_REVOKED'], 'Missing or invalid access token'),
         403: OnboardingErrorResponseSchema(403, ['EMAIL_NOT_VERIFIED'], 'E-mail address has not been verified'),
         409: OnboardingErrorResponseSchema(409, ['ONBOARDING_ALREADY_COMPLETED'], 'Onboarding was already completed'),
+        503: OnboardingErrorResponseSchema(503, ['ONBOARDING_PAUSED'], 'Onboarding is temporarily paused'),
       },
       security: [{ bearerAuth: [] }],
     },

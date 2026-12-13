@@ -433,6 +433,12 @@ export class OnboardingAlreadyCompletedError extends DomainError {
   }
 }
 
+export class OnboardingPausedError extends DomainError {
+  constructor() {
+    super('Onboarding is temporarily unavailable', 'ONBOARDING_PAUSED');
+  }
+}
+
 export class IndividualAccountRestrictedError extends DomainError {
   constructor() {
     super('This operation is not available for individual accounts', 'INDIVIDUAL_ACCOUNT_RESTRICTED');

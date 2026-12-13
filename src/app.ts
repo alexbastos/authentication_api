@@ -469,6 +469,7 @@ Authorization: Bearer <access_token>
         MFA_ALREADY_ENABLED: 409,
         // Onboarding errors
         ONBOARDING_ALREADY_COMPLETED: 409,
+        ONBOARDING_PAUSED: 503,
         INDIVIDUAL_ACCOUNT_RESTRICTED: 409,
         MFA_NOT_ENABLED: 400,
         MFA_SETUP_NOT_STARTED: 400,

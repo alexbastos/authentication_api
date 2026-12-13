@@ -31,6 +31,7 @@ export const UserProfileSchema = Type.Object({
 export const OnboardingStatusSchema = Type.Object({
   status: Type.String({ enum: ['pending', 'completed'] }),
   completedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  available: Type.Boolean({ description: 'False while onboarding is pending and temporarily paused by the operator' }),
   pendingInvitations: Type.Optional(Type.Integer({ minimum: 0, description: 'Count of valid pending invitations (only when pending)' })),
 });
 

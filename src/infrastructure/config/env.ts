@@ -221,6 +221,9 @@ const envSchema = z.object({
   ADMIN_MFA_REQUIRED: booleanFromString.default(true),
   DATA_ENCRYPTION_KEY: optionalEncryptionKey,
 
+  // Onboarding (pilot kill switch): false pauses POST /onboarding with 503
+  ONBOARDING_ENABLED: booleanFromString.default(true),
+
   // Avatar / S3 Storage
   S3_AVATAR_BUCKET: z.string().default('authentication-api-avatars'),
   AVATAR_MAX_SIZE_MB: z.coerce.number().int().min(1).max(20).default(5),

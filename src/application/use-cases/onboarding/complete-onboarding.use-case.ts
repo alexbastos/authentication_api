@@ -9,6 +9,7 @@ import type {
 import {
   EmailNotVerifiedError,
   OnboardingAlreadyCompletedError,
+  OnboardingPausedError,
   UserNotFoundError,
 } from '../../../domain/errors/domain-errors.js';
 import { slugify } from '../../services/slug.service.js';
@@ -42,9 +43,13 @@ export class CompleteOnboardingUseCase {
     private readonly users: IUserRepository,
     private readonly onboarding: IOnboardingRepository,
     private readonly versions: DocumentVersions,
+    private readonly options: { onboardingEnabled: boolean },
   ) {}
 
   async execute(input: CompleteOnboardingInput): Promise<CompleteOnboardingOutput> {
+    // Kill switch first: nothing is read or written while onboarding is paused.
+    if (!this.options.onboardingEnabled) throw new OnboardingPausedError();
+
     const user = await this.users.findById(input.userId);
     if (!user) throw new UserNotFoundError(input.userId);
     if (!user.emailVerified) throw new EmailNotVerifiedError();

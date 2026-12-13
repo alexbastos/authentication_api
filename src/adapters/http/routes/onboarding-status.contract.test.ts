@@ -74,18 +74,18 @@ afterAll(async () => {
 describe("GET /users/me onboarding", () => {
 	it("serializes pending onboarding with the invitation count", async () => {
 		getUser.mockResolvedValue({ ...baseUser });
-		getOnboarding.mockResolvedValue({ status: "pending", completedAt: null, pendingInvitations: 2 });
+		getOnboarding.mockResolvedValue({ status: "pending", completedAt: null, available: false, pendingInvitations: 2 });
 		const res = await app.inject({ method: "GET", url: "/authentication_api/api/v1/users/me" });
 		expect(res.statusCode).toBe(200);
-		expect(res.json().onboarding).toEqual({ status: "pending", completedAt: null, pendingInvitations: 2 });
+		expect(res.json().onboarding).toEqual({ status: "pending", completedAt: null, available: false, pendingInvitations: 2 });
 		expect(getOnboarding).toHaveBeenCalledWith("user-1");
 	});
 
 	it("serializes completed onboarding without pendingInvitations", async () => {
 		getUser.mockResolvedValue({ ...baseUser });
-		getOnboarding.mockResolvedValue({ status: "completed", completedAt: "2026-12-12T10:00:00.000Z" });
+		getOnboarding.mockResolvedValue({ status: "completed", completedAt: "2026-12-12T10:00:00.000Z", available: true });
 		const res = await app.inject({ method: "GET", url: "/authentication_api/api/v1/users/me" });
-		expect(res.json().onboarding).toEqual({ status: "completed", completedAt: "2026-12-12T10:00:00.000Z" });
+		expect(res.json().onboarding).toEqual({ status: "completed", completedAt: "2026-12-12T10:00:00.000Z", available: true });
 	});
 });
 

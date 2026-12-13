@@ -400,9 +400,11 @@ export function createContainer(env: Env): Container {
   const completeOnboardingUC = new CompleteOnboardingUseCase(userRepository, onboardingRepository, {
     terms: env.TERMS_VERSION ?? 'dev',
     privacy: env.PRIVACY_VERSION ?? 'dev',
-  });
+  }, { onboardingEnabled: env.ONBOARDING_ENABLED });
 
-  const getOnboardingStatusUC = new GetOnboardingStatusUseCase(userRepository, orgInvitationRepository);
+  const getOnboardingStatusUC = new GetOnboardingStatusUseCase(userRepository, orgInvitationRepository, {
+    onboardingEnabled: env.ONBOARDING_ENABLED,
+  });
 
   // RBAC use cases
   const listPermissionsUC = new ListPermissionsUseCase(permissionRepository);
