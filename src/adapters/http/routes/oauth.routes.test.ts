@@ -234,6 +234,20 @@ describe("POST /oauth/token client_credentials contract", () => {
 		expect(res.statusCode).toBe(400);
 	});
 
+	it("sends no-store and no-cache on every error response", async () => {
+		const responses = [
+			await form({ grant_type: "client_credentials" }, basic("svc-1", "wrong-secret-xyz")),
+			await form({ grant_type: "client_credentials", scope: "admin" }, basic("svc-1", SECRET)),
+			await form({ grant_type: "client_credentials", extra: "x" }, basic("svc-1", SECRET)),
+			await form({ grant_type: "password" }, basic("svc-1", SECRET)),
+		];
+		expect(responses.map((r) => r.statusCode)).toEqual([401, 400, 400, 400]);
+		for (const res of responses) {
+			expect(res.headers["cache-control"]).toBe("no-store");
+			expect(res.headers.pragma).toBe("no-cache");
+		}
+	});
+
 	it("issued service token is rejected as a Bearer on a user route", async () => {
 		const issued = await form(
 			{ grant_type: "client_credentials" },

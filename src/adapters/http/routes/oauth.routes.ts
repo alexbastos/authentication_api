@@ -68,6 +68,13 @@ export function registerOAuthRoutes(
     url: '/oauth/token',
     // Not protected by user auth middleware. Client auth happens inside the use cases.
     config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    // RFC 6749 §5.1/§5.2: no caching of token responses, errors included (validation,
+    // rate limit and error-handler replies all pass through onSend).
+    onSend: async (_request, reply, payload) => {
+      reply.header('Cache-Control', 'no-store');
+      reply.header('Pragma', 'no-cache');
+      return payload;
+    },
     // The app-wide Ajv strips unknown fields, which would let a union branch accept extras.
     validatorCompiler: strictBodyValidatorCompiler,
     schema: {
