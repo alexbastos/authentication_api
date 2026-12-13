@@ -12,7 +12,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluído · `[!]` bloqu
 | E3. Entrada no produto | `authentication_api` | [Plano E3](../../docs/superpowers/plans/2026-12-12-etapa-3-entrada-no-produto.md) | `[~]` |
 | E4. Serviço de cobrança | `billing_api` (novo) | [Plano E4](../../docs/superpowers/plans/2026-12-12-etapa-4-servico-de-cobranca.md) | `[~]` |
 | E5. Acesso comercial na API do produto | API clínica | [Plano E5](../../docs/superpowers/plans/2026-12-12-etapa-5-acesso-comercial.md) | `[~]` |
-| E6. Painel e segundo software | `authentication_api` + painel | escrever após E3 | `[ ]` |
+| E6. Painel e segundo software | `authentication_api` + painel | [Plano E6.1](../../docs/superpowers/plans/2026-12-13-etapa-6-1-configuracao-administrativa.md) | `[~]` |
 | E7. Piloto e expansão | todos | runbook do piloto | `[ ]` |
 
 Dependências: E1 → E2 → E3. E0 vem antes de qualquer deploy em homologação. E4 pode começar depois que o contrato de E3 estiver fechado; E3 não precisa estar em produção. E5 depende de E4. E6 pode correr em paralelo com E4/E5.
@@ -194,8 +194,11 @@ Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de sp
 
 ## E6. Painel e segundo software
 
-- [ ] Configuração de aplicações em banco, com precedência sobre o ambiente e fallback
-- [ ] `ADMIN` global com MFA, CSRF, sessão via BFF, auditoria e controle de concorrência
+- [x] Configuração de aplicações em banco, com precedência sobre o ambiente e fallback
+  - Evidência (`authentication_api`, branch `features/checkout_onbording_E6`): `c8fcab1`, `99d54c6`, `5b308eb`, `209cc1b`, `3bdf5e8`, `4d60157`, `9cbe3e1`, `8a5cf08`, `d587b0d`, `12f873b`; documentação na seção "Configuração administrativa" do `README.md`.
+- [~] `ADMIN` global com MFA, CSRF, sessão via BFF, auditoria e controle de concorrência
+  - Feito no backend (E6.1): MFA (claim `amr`), auditoria e controle de concorrência (`ETag`/`If-Match`).
+  - Pendente na E6.2 (painel em `authentication_frontend`): CSRF e sessão via BFF.
 - [ ] Segundo software completa cadastro, onboarding, entrada no produto e checkout **sem mudança de código**
 
 ---
