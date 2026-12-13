@@ -184,9 +184,11 @@ Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de sp
 ## E5. Acesso comercial na API do produto
 
 - [x] Cliente da cobrança com `client_credentials` e escopo `billing:read:<produto>`
-- [ ] Cache local/Redis com TTL de 5 min e invalidação por evento
-- [ ] Modo observação: registra a decisão, não bloqueia; métrica "bloquearia"
-- [ ] Indisponibilidade da cobrança → mantém o último período pago confirmado
+- [x] Cache local/Redis com TTL de 5 min e invalidação por evento — snapshots em Postgres (TTL 300 s) em `orthovetia_backend` `89fc0cc`, `d04a7ad`; consumidor SQS `python -m vetorthoplan.commercial_events_worker` em `85c2ab3`
+- [x] Modo observação: registra a decisão, não bloqueia; métrica "bloquearia" — `78785f2`, `72914c0`, `38fbe0c` (métrica `vetorthoplan.commercial_access.decisions`, atributo `would_block`)
+- [x] Indisponibilidade da cobrança → mantém o último período pago confirmado — `78785f2`, `363ff0e`, `42707f4`, `9d1ca30`
+- Evidência de código: `authentication_api` (`91d4aa3`, `11e46f2`, `30fdec4`, `e62b654`) e `orthovetia_backend` (branch `feature/e5-acesso-comercial`, `78785f2` a `85c2ab3`); documentação em `docs/ACESSO_COMERCIAL.md` do backend clínico.
+- Pendência de infraestrutura (E5 segue `[~]`): regra EventBridge (`source = billing-api`, `subscription.*`) → fila SQS com DLQ, permissões do serviço e as variáveis de ambiente (`COMMERCIAL_*`, `BILLING_*`, `AUTH_TOKEN_URL`, `COMMERCIAL_EVENTS_QUEUE_URL`) no `vetorthoplan_terraform`; cadastro do cliente `orthovetia_backend` na auth e portão em homologação (`observe` antes de `enforce`).
 
 ---
 
