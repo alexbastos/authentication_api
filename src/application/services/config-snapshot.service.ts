@@ -55,10 +55,14 @@ export class ConfigSnapshotService {
       this.loaded = true;
     } catch (err) {
       // Never log the error message or object: a DB URL can leak through it.
-      this.logger.error(
-        { errorName: err instanceof Error ? err.constructor.name : 'UnknownError' },
-        'Config snapshot refresh failed',
-      );
+      try {
+        this.logger.error(
+          { errorName: err instanceof Error ? err.constructor.name : 'UnknownError' },
+          'Config snapshot refresh failed',
+        );
+      } catch {
+        // A failing logger must never turn a failed refresh into a rejected promise.
+      }
     }
   }
 

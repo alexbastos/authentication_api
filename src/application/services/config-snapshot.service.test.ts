@@ -125,4 +125,25 @@ describe("ConfigSnapshotService", () => {
 		expect(repo.listApplications).toHaveBeenCalledTimes(2);
 		stop();
 	});
+
+	it("refresh_survives_throwing_logger", async () => {
+		let failFirst: (e: Error) => void = () => undefined;
+		const repo = {
+			listApplications: vi
+				.fn()
+				.mockImplementationOnce(() => new Promise<ApplicationConfig[]>((_, rej) => { failFirst = rej; }))
+				.mockResolvedValue([app("ok")]),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const logger = { error: vi.fn(() => { throw new Error("logger down"); }) };
+		const s = new ConfigSnapshotService(repo, logger, { enabled: true });
+		const first = s.refresh();
+		const queued = s.refresh();
+		await Promise.resolve();
+		failFirst(new Error("db down"));
+		await expect(first).resolves.toBeUndefined();
+		await expect(queued).resolves.toBeUndefined();
+		expect(logger.error).toHaveBeenCalledTimes(1);
+		expect(s.applications().has("ok")).toBe(true);
+	});
 });
