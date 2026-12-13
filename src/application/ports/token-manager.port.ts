@@ -60,6 +60,11 @@ export interface ITokenManager {
     orgRole?: OrgRole;
     productId?: string;
   }): Promise<string>;
+  generateServiceToken(payload: {
+    clientId: string;
+    audience: string;
+    scopes: string[];
+  }): Promise<{ token: string; expiresIn: number }>;
   generateRefreshToken(): string;
   generateMfaToken(payload: {
     sub: string;

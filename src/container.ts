@@ -196,6 +196,7 @@ export function createContainer(env: Env): Container {
     env.JWT_ISSUER,
     env.JWT_ACCESS_TOKEN_EXPIRY,
     env.JWT_AUDIENCE,
+    env.SERVICE_TOKEN_TTL_SECONDS,
   );
 
   const totpService = new TotpService();

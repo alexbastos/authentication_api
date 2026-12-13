@@ -289,3 +289,67 @@ describe("JoseTokenManager org_role claim", () => {
 		await expect(manager.verifyAccessToken(token, { allowAnyAudience: true })).rejects.toThrow();
 	});
 });
+
+describe("JoseTokenManager service tokens", () => {
+	const claims = {
+		clientId: "client-svc-1",
+		audience: "billing-api",
+		scopes: ["billing:read:vetorthoplan"],
+	};
+
+	async function createPair() {
+		const { privateKey, publicKey } = await jose.generateKeyPair("RS256", {
+			extractable: true,
+		});
+		const manager = new JoseTokenManager(
+			{
+				privateKey: { pem: await jose.exportPKCS8(privateKey) },
+				publicKey: { pem: await jose.exportSPKI(publicKey) },
+			},
+			"test-issuer",
+			"15m",
+			"authentication-api",
+			300,
+		);
+		return { manager, publicKey };
+	}
+
+	it("signs a service token verifiable with the JWKS for the requested audience", async () => {
+		const { manager, publicKey } = await createPair();
+		const { token, expiresIn } = await manager.generateServiceToken(claims);
+		expect(expiresIn).toBe(300);
+		const header = jose.decodeProtectedHeader(token);
+		expect(header).toMatchObject({ alg: "RS256", kid: "auth-key-1" });
+		const { payload } = await jose.jwtVerify(token, publicKey, {
+			issuer: "test-issuer",
+			audience: "billing-api",
+			algorithms: ["RS256"],
+		});
+		expect(payload.sub).toBe("client-svc-1");
+		expect(payload.scopes).toEqual(["billing:read:vetorthoplan"]);
+		expect(payload.tokenUse).toBe("service");
+		expect(typeof payload.jti).toBe("string");
+		expect((payload.exp as number) - (payload.iat as number)).toBe(300);
+	});
+
+	it("service token carries no user or organization claims", async () => {
+		const { manager } = await createPair();
+		const { token } = await manager.generateServiceToken(claims);
+		const decoded = jose.decodeJwt(token);
+		for (const key of ["email", "role", "sid", "org_id", "org_role", "product_id"]) {
+			expect(decoded).not.toHaveProperty(key);
+		}
+	});
+
+	it("verifyAccessToken rejects a service token even with allowAnyAudience", async () => {
+		const { manager } = await createPair();
+		const { token } = await manager.generateServiceToken({
+			...claims,
+			audience: "authentication-api",
+		});
+		await expect(manager.verifyAccessToken(token)).rejects.toThrow();
+		await expect(
+			manager.verifyAccessToken(token, { allowAnyAudience: true }),
+		).rejects.toThrow();
+	});
+});

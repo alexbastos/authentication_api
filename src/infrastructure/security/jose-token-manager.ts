@@ -31,6 +31,7 @@ export class JoseTokenManager implements ITokenManager {
     private readonly issuer: string,
     private readonly accessTokenExpiry: string = '15m',
     private readonly defaultAudience: string = 'authentication-api',
+    private readonly serviceTokenTtlSeconds: number = 300,
   ) {}
 
   private async loadKeys(): Promise<void> {
@@ -108,6 +109,31 @@ export class JoseTokenManager implements ITokenManager {
     jwt.setAudience(payload.aud ?? this.defaultAudience);
 
     return jwt.sign(this.privateKey!);
+  }
+
+  async generateServiceToken(payload: {
+    clientId: string;
+    audience: string;
+    scopes: string[];
+  }): Promise<{ token: string; expiresIn: number }> {
+    await this.loadKeys();
+    const privateKey = this.privateKey as JoseKey;
+
+    const iat = Math.floor(Date.now() / 1000);
+    const token = await new jose.SignJWT({
+      scopes: payload.scopes,
+      tokenUse: 'service',
+      jti: uuidv4(),
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'auth-key-1' })
+      .setSubject(payload.clientId)
+      .setAudience(payload.audience)
+      .setIssuer(this.issuer)
+      .setIssuedAt(iat)
+      .setExpirationTime(iat + this.serviceTokenTtlSeconds)
+      .sign(privateKey);
+
+    return { token, expiresIn: this.serviceTokenTtlSeconds };
   }
 
   generateRefreshToken(): string {
