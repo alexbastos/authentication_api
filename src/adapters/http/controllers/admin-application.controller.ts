@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { PreviewApplicationEmailUseCase } from '../../../application/use-cases/admin/preview-application-email.use-case.js';
 import type {
   ApplicationConfigHistoryUseCase,
   CreateApplicationConfigUseCase,
@@ -10,6 +11,7 @@ import { actorId, requireIfMatch, sendVersioned } from '../admin-http.js';
 import type {
   ApplicationIdParams,
   CreateApplicationBody,
+  EmailPreviewBody,
   HistoryQuery,
   UpdateApplicationBody,
 } from '../schemas/admin-application.schema.js';
@@ -21,6 +23,7 @@ export class AdminApplicationController {
     private readonly createUC: CreateApplicationConfigUseCase,
     private readonly updateUC: UpdateApplicationConfigUseCase,
     private readonly historyUC: ApplicationConfigHistoryUseCase,
+    private readonly previewUC: PreviewApplicationEmailUseCase,
   ) {}
 
   async list(_request: FastifyRequest, reply: FastifyReply) {
@@ -55,5 +58,13 @@ export class AdminApplicationController {
     reply: FastifyReply,
   ) {
     return reply.send(await this.historyUC.execute(request.params.applicationId, request.query.limit ?? 20));
+  }
+
+  async emailPreview(
+    request: FastifyRequest<{ Params: ApplicationIdParams; Body: EmailPreviewBody }>,
+    reply: FastifyReply,
+  ) {
+    const { kind, draft } = request.body;
+    return reply.send(await this.previewUC.execute(request.params.applicationId, kind, draft));
   }
 }

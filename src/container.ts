@@ -144,6 +144,8 @@ import { PrismaAdminConfigRepository } from './infrastructure/database/repositor
 import { ConfigSnapshotService } from './application/services/config-snapshot.service.js';
 import type { IAdminConfigRepository } from './application/ports/admin-config.repository.port.js';
 import { LayeredProductRegistry } from './infrastructure/config/layered-product-registry.js';
+import { TemplateEmailPreviewRenderer } from './infrastructure/email/template-email-preview.renderer.js';
+import { PreviewApplicationEmailUseCase } from './application/use-cases/admin/preview-application-email.use-case.js';
 import { LayeredApplicationRegistry } from './infrastructure/config/layered-application-registry.js';
 import { EnvApplicationRegistry } from './infrastructure/config/env-application-registry.js';
 import { AuthController } from './adapters/http/controllers/auth.controller.js';
@@ -539,6 +541,12 @@ export function createContainer(env: Env): Container {
     new CreateApplicationConfigUseCase(applicationConfigDeps),
     new UpdateApplicationConfigUseCase(applicationConfigDeps),
     new ApplicationConfigHistoryUseCase(applicationConfigDeps),
+    new PreviewApplicationEmailUseCase({
+      repo: adminConfigRepository,
+      registry: applicationRegistry,
+      validation: applicationConfigDeps.validation,
+      renderer: new TemplateEmailPreviewRenderer(env.PASSWORD_RESET_TOKEN_EXPIRY_HOURS),
+    }),
   );
   const productConfigDeps: ProductConfigDeps = {
     repo: adminConfigRepository,

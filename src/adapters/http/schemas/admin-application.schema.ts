@@ -44,3 +44,32 @@ export const HistoryQuerySchema = Type.Object(
   { additionalProperties: false },
 );
 export type HistoryQuery = Static<typeof HistoryQuerySchema>;
+
+export const EmailPreviewBodySchema = Type.Object(
+  {
+    kind: Type.Union([Type.Literal('verify'), Type.Literal('reset')]),
+    draft: Type.Optional(
+      Type.Object(
+        {
+          appUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+          productName: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+          fromAddress: Type.Optional(Type.String({ minLength: 3, maxLength: 320 })),
+          logoUrl: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 2048 }), Type.Null()])),
+          products: Type.Optional(ProductIds),
+          clientAppId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()])),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+export type EmailPreviewBody = Static<typeof EmailPreviewBodySchema>;
+
+export const EmailPreviewResponseSchema = Type.Object({
+  subject: Type.String(),
+  html: Type.String(),
+  text: Type.String(),
+  link: Type.String(),
+  fromAddress: Type.String(),
+});

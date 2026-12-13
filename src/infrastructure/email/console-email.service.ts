@@ -4,10 +4,7 @@
 // In production, replace with AWS SES, Resend, or SendGrid implementation.
 
 import type { EmailBrand, IEmailService } from '../../application/ports/email.port.js';
-
-function brandedLink(brand: EmailBrand, path: string, token: string): string {
-  return `${brand.appUrl.trim().replace(/\/+$/, '')}/${path}?token=${encodeURIComponent(token)}`;
-}
+import { buildAccountLink } from './account-link.js';
 
 export class ConsoleEmailService implements IEmailService {
   constructor(private readonly passwordResetExpiryHours = 1) {}
@@ -20,7 +17,7 @@ export class ConsoleEmailService implements IEmailService {
     console.log(`De: ${brand.fromAddress}`);
     console.log(`Produto: ${brand.productName}`);
     console.log(`Assunto: Confirme seu endereço de e-mail - ${brand.productName}`);
-    console.log(`Link: ${brandedLink(brand, 'verify-email', token)}`);
+    console.log(`Link: ${buildAccountLink(brand, 'verify', token)}`);
     console.log(`Token: ${token}`);
     console.log(`[Dica] No frontend, chame: POST /authentication_api/api/v1/auth/verify-email { token: "<token>" }`);
     console.log(`${line}\n`);
@@ -34,7 +31,7 @@ export class ConsoleEmailService implements IEmailService {
     console.log(`De: ${brand.fromAddress}`);
     console.log(`Produto: ${brand.productName}`);
     console.log(`Assunto: Redefinição de Senha - ${brand.productName}`);
-    console.log(`Link: ${brandedLink(brand, 'reset-password', token)}`);
+    console.log(`Link: ${buildAccountLink(brand, 'reset', token)}`);
     console.log(`Token: ${token}`);
     console.log(`[Dica] No frontend, chame: POST /authentication_api/api/v1/auth/reset-password { token: "<token>", newPassword: "..." }`);
     const hours = this.passwordResetExpiryHours;

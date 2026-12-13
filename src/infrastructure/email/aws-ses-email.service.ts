@@ -1,5 +1,6 @@
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import type { EmailBrand, IEmailService } from '../../application/ports/email.port.js';
+import { buildAccountLink } from './account-link.js';
 import { escapeHtml, renderAccountEmail } from './templates/account-email.template.js';
 
 export class AwsSesEmailService implements IEmailService {
@@ -22,12 +23,12 @@ export class AwsSesEmailService implements IEmailService {
   }
 
   async sendVerificationEmail(to: string, name: string, token: string, brand: EmailBrand): Promise<void> {
-    const link = `${brand.appUrl.trim().replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+    const link = buildAccountLink(brand, 'verify', token);
     await this.deliver(to, brand.fromAddress, renderAccountEmail('verify', { name, link, brand }), 'e-mail de verificação');
   }
 
   async sendPasswordResetEmail(to: string, name: string, token: string, brand: EmailBrand): Promise<void> {
-    const link = `${brand.appUrl.trim().replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
+    const link = buildAccountLink(brand, 'reset', token);
     await this.deliver(to, brand.fromAddress, renderAccountEmail('reset', { name, link, brand, expiresInHours: this.passwordResetExpiryHours }), 'e-mail de redefinição de senha');
   }
 

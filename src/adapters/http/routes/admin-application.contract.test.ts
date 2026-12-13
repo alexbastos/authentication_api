@@ -16,6 +16,8 @@ import type { AdminAuditEvent, ApplicationConfig, ApplicationConfigPatch, NewApp
 import { ConfigAlreadyExistsError, ConfigNotFoundError, VersionConflictError } from "../../../domain/errors/domain-errors.js";
 import { EnvApplicationRegistry } from "../../../infrastructure/config/env-application-registry.js";
 import { LayeredApplicationRegistry } from "../../../infrastructure/config/layered-application-registry.js";
+import { PreviewApplicationEmailUseCase } from "../../../application/use-cases/admin/preview-application-email.use-case.js";
+import { TemplateEmailPreviewRenderer } from "../../../infrastructure/email/template-email-preview.renderer.js";
 import { AdminApplicationController } from "../controllers/admin-application.controller.js";
 import { createMfaRequiredMiddleware } from "../middlewares/mfa-required.middleware.js";
 
@@ -90,6 +92,12 @@ beforeAll(async () => {
 		new CreateApplicationConfigUseCase(deps),
 		new UpdateApplicationConfigUseCase(deps),
 		new ApplicationConfigHistoryUseCase(deps),
+		new PreviewApplicationEmailUseCase({
+			repo: fakeRepo as never,
+			registry,
+			validation: deps.validation,
+			renderer: new TemplateEmailPreviewRenderer(),
+		}),
 	);
 	const authMiddleware = vi.fn(async (request) => {
 		request.user = { sub: "admin-1", email: "a@example.com", ...claims };
@@ -292,5 +300,78 @@ describe("admin applications API", () => {
 			expect(res.statusCode, `${call.method} ${call.url}`).toBe(403);
 			expect(res.json().code).toBe("MFA_REQUIRED");
 		}
+	});
+});
+
+describe("admin applications email preview", () => {
+	const PREVIEW = `${BASE}/captagov/email-preview`;
+	const preview = (body: object, url = PREVIEW) => app.inject({ method: "POST", url, payload: body });
+
+	it("preview_uses_draft_without_saving", async () => {
+		await create();
+		const res = await preview({ kind: "verify", draft: { productName: "Draft Name" } });
+		expect(res.statusCode).toBe(200);
+		expect(res.json().subject).toContain("Draft Name");
+		expect(res.json().fromAddress).toBe("no-reply@captagov.example.com");
+		const got = await app.inject({ method: "GET", url: `${BASE}/captagov` });
+		expect(got.json().productName).toBe("CaptaGov");
+		expect(got.headers.etag).toBe('"1"');
+		const hist = await app.inject({ method: "GET", url: `${BASE}/captagov/history` });
+		expect(hist.json()).toHaveLength(1);
+	});
+
+	it("preview_link_points_to_app_url", async () => {
+		await create();
+		const res = await preview({ kind: "reset", draft: { appUrl: "https://new.example.com/" } });
+		expect(res.json().link).toBe("https://new.example.com/reset-password?token=PREVIEW");
+		const plain = await preview({ kind: "verify" });
+		expect(plain.json().link).toBe("https://captagov.example.com/verify-email?token=PREVIEW");
+	});
+
+	it("preview_works_for_env_only_application", async () => {
+		const res = await preview({ kind: "verify" }, `${BASE}/envonly/email-preview`);
+		expect(res.statusCode).toBe(200);
+		expect(res.json().link).toBe("https://env.example.com/verify-email?token=PREVIEW");
+	});
+
+	it("preview_escapes_html_in_product_name", async () => {
+		await create();
+		const res = await preview({ kind: "verify", draft: { productName: "<script>alert(1)</script>" } });
+		expect(res.statusCode).toBe(200);
+		expect(res.json().html).toContain("&lt;script&gt;");
+		expect(res.json().html).not.toContain("<script>");
+	});
+
+	it("preview_invalid_draft_400", async () => {
+		await create();
+		const res = await preview({ kind: "verify", draft: { appUrl: "http://evil.example.com", products: ["nope"] } });
+		expect(res.statusCode).toBe(400);
+		expect(res.json().code).toBe("INVALID_APPLICATION_CONFIG");
+		expect(res.json().message).toContain("appUrl must use https");
+		expect(events).toHaveLength(1);
+		expect(rows.get("captagov")?.version).toBe(1);
+	});
+
+	it("preview_unknown_application_404", async () => {
+		const res = await preview({ kind: "verify" }, `${BASE}/nope/email-preview`);
+		expect(res.statusCode).toBe(404);
+		expect(res.json().code).toBe("APPLICATION_NOT_FOUND");
+	});
+
+	it("preview_rejects_unknown_fields_and_bad_kind_400", async () => {
+		await create();
+		expect((await preview({ kind: "verify", extra: 1 })).statusCode).toBe(400);
+		expect((await preview({ kind: "verify", draft: { applicationId: "x" } })).statusCode).toBe(400);
+		expect((await preview({ kind: "other" })).statusCode).toBe(400);
+	});
+
+	it("preview_requires_admin_and_mfa", async () => {
+		await create();
+		claims = { role: "USER", amr: ["pwd", "mfa"] };
+		expect((await preview({ kind: "verify" })).statusCode).toBe(403);
+		claims = { role: "ADMIN", amr: ["pwd"] };
+		const res = await preview({ kind: "verify" });
+		expect(res.statusCode).toBe(403);
+		expect(res.json().code).toBe("MFA_REQUIRED");
 	});
 });

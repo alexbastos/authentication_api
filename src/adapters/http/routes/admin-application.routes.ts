@@ -7,6 +7,8 @@ import { createRoleMiddleware } from '../middlewares/role.middleware.js';
 import {
   ApplicationIdParamsSchema,
   CreateApplicationBodySchema,
+  EmailPreviewBodySchema,
+  EmailPreviewResponseSchema,
   HistoryQuerySchema,
   UpdateApplicationBodySchema,
 } from '../schemas/admin-application.schema.js';
@@ -104,5 +106,22 @@ export function registerAdminApplicationRoutes(
       security,
     },
     handler: (request, reply) => controller.history(request as never, reply),
+  });
+
+  app.route({
+    method: 'POST',
+    url: `${BASE}/:applicationId/email-preview`,
+    preHandler,
+    config: MUTATION_RATE_LIMIT,
+    validatorCompiler: strictBodyValidatorCompiler,
+    schema: {
+      tags: ['Admin Applications'],
+      summary: 'Preview the account e-mail with an unsaved draft; writes nothing (Admin + MFA)',
+      params: ApplicationIdParamsSchema,
+      body: EmailPreviewBodySchema,
+      response: { ...errors, 200: EmailPreviewResponseSchema },
+      security,
+    },
+    handler: (request, reply) => controller.emailPreview(request as never, reply),
   });
 }
