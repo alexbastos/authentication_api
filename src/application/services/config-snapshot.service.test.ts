@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ApplicationConfig } from "../../domain/entities/index.js";
+import { ConfigSnapshotService } from "./config-snapshot.service.js";
+
+const app = (id: string): ApplicationConfig => ({
+	applicationId: id,
+	clientAppId: null,
+	appUrl: "https://a.example",
+	productName: "A",
+	fromAddress: "a@a.example",
+	logoUrl: null,
+	products: [],
+	version: 1,
+	createdAt: new Date(),
+	updatedAt: new Date(),
+	updatedBy: "u",
+});
+
+describe("ConfigSnapshotService", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it("loads and exposes maps", async () => {
+		const repo = {
+			listApplications: vi.fn().mockResolvedValue([app("x")]),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const s = new ConfigSnapshotService(repo, { error: vi.fn() }, { enabled: true });
+		expect(s.loaded).toBe(false);
+		await s.refresh();
+		expect(s.loaded).toBe(true);
+		expect(s.applications().has("x")).toBe(true);
+	});
+
+	it("refresh_failure_keeps_last_snapshot and logs no message", async () => {
+		const repo = {
+			listApplications: vi
+				.fn()
+				.mockResolvedValueOnce([app("x")])
+				.mockRejectedValueOnce(new Error("postgresql://u:secret@h/db down")),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const error = vi.fn();
+		const s = new ConfigSnapshotService(repo, { error }, { enabled: true });
+		await s.refresh();
+		await s.refresh();
+		expect(s.applications().has("x")).toBe(true);
+		expect(s.loaded).toBe(true);
+		expect(error).toHaveBeenCalledTimes(1);
+		expect(JSON.stringify(error.mock.calls)).not.toContain("secret");
+		expect(error.mock.calls[0][0]).toEqual({ errorName: "Error" });
+	});
+
+	it("first_refresh_failure leaves snapshot empty and not loaded", async () => {
+		const repo = {
+			listApplications: vi.fn().mockRejectedValue(new Error("x")),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const s = new ConfigSnapshotService(repo, { error: vi.fn() }, { enabled: true });
+		await s.refresh();
+		expect(s.loaded).toBe(false);
+		expect(s.applications().size).toBe(0);
+	});
+
+	it("source_env_ignores_db: disabled never calls the repo", async () => {
+		const repo = { listApplications: vi.fn(), listProducts: vi.fn() };
+		const s = new ConfigSnapshotService(repo, { error: vi.fn() }, { enabled: false });
+		await s.refresh();
+		const stop = s.startPeriodicRefresh(5);
+		stop();
+		expect(repo.listApplications).not.toHaveBeenCalled();
+		expect(s.applications().size).toBe(0);
+	});
+
+	it("periodic refresh runs and stops", async () => {
+		vi.useFakeTimers();
+		const repo = {
+			listApplications: vi.fn().mockResolvedValue([]),
+			listProducts: vi.fn().mockResolvedValue([]),
+		};
+		const s = new ConfigSnapshotService(repo, { error: vi.fn() }, { enabled: true });
+		const stop = s.startPeriodicRefresh(5);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(repo.listApplications).toHaveBeenCalledTimes(2);
+		stop();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(repo.listApplications).toHaveBeenCalledTimes(2);
+	});
+});

@@ -28,7 +28,14 @@ async function main() {
     }
   }
 
+  // Initial snapshot: a failure is logged and the app starts on env config.
+  await container.configSnapshot.refresh();
+  const stopConfigRefresh = container.configSnapshot.startPeriodicRefresh(env.APPLICATION_CONFIG_REFRESH_SECONDS);
+
   const app = await buildApp(env, container);
+  app.addHook('onClose', async () => {
+    stopConfigRefresh();
+  });
 
   // ─── Graceful Shutdown ──────────────────────────────────────────────
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];

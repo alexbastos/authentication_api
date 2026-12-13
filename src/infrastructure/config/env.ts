@@ -190,6 +190,13 @@ const envSchema = z.object({
   // observe: legacy calls (no productId) are only logged; enforce: they are rejected.
   PRODUCT_ENTRY_ENFORCEMENT: z.enum(['observe', 'enforce']).default('observe'),
 
+  // Persisted application/product config. "env" ignores the database entirely (restore mode).
+  APPLICATION_CONFIG_SOURCE: z.enum(['database', 'env']).default('database'),
+  APPLICATION_CONFIG_REFRESH_SECONDS: z.coerce.number().int().min(5).max(300).default(30),
+  EMAIL_ALLOWED_SENDER_DOMAINS: z.string().default('').transform((value) =>
+    value.split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
+  ),
+
   // Email Configuration
   EMAIL_PROVIDER: z.enum(['console', 'ses']).default('console'),
   EMAIL_FROM_ADDRESS: z.string().default('capcodesolucoes@gmail.com'),

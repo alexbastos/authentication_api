@@ -122,6 +122,11 @@ import { MfaChallengeService } from './application/services/mfa-challenge.servic
 // Controllers
 import type { IProductRegistry } from './application/ports/product-registry.port.js';
 import { EnvProductRegistry } from './infrastructure/config/env-product-registry.js';
+import { PrismaAdminConfigRepository } from './infrastructure/database/repositories/prisma-admin-config.repository.js';
+import { ConfigSnapshotService } from './application/services/config-snapshot.service.js';
+import type { IAdminConfigRepository } from './application/ports/admin-config.repository.port.js';
+import { LayeredProductRegistry } from './infrastructure/config/layered-product-registry.js';
+import { LayeredApplicationRegistry } from './infrastructure/config/layered-application-registry.js';
 import { EnvApplicationRegistry } from './infrastructure/config/env-application-registry.js';
 import { AuthController } from './adapters/http/controllers/auth.controller.js';
 import { UserController } from './adapters/http/controllers/user.controller.js';
@@ -158,6 +163,8 @@ export interface Container {
   mfaController: MfaController;
   onboardingController: OnboardingController;
   productRegistry: IProductRegistry;
+  adminConfigRepository: IAdminConfigRepository;
+  configSnapshot: ConfigSnapshotService;
   orgRepository: PrismaOrganizationRepository;
   completeOnboardingUseCase: CompleteOnboardingUseCase;
 
@@ -268,12 +275,18 @@ export function createContainer(env: Env): Container {
     secureTokenService, mfaRepository, mfaChallengeService, env.JWT_AUDIENCE,
   );
   const validateTokenUC = new ValidateTokenUseCase(tokenManager, redis, userRepository, sessionRepository);
-  const productRegistry = new EnvProductRegistry({
+  const adminConfigRepository = new PrismaAdminConfigRepository(prisma);
+  const configSnapshot = new ConfigSnapshotService(
+    adminConfigRepository,
+    { error: (obj, msg) => console.error(JSON.stringify({ level: 'error', msg, ...obj })) },
+    { enabled: env.APPLICATION_CONFIG_SOURCE === 'database' },
+  );
+  const productRegistry = new LayeredProductRegistry(configSnapshot, new EnvProductRegistry({
     products: env.AUTH_PRODUCTS,
     defaultProductId: env.DEFAULT_PRODUCT_ID,
     defaultAudience: env.VETORTHOPLAN_AUDIENCE,
     defaultName: env.APP_PRODUCT_NAME,
-  });
+  }));
   const organizationProductRepository = new PrismaOrganizationProductRepository(prisma);
   const refreshTokenUC = new RefreshTokenUseCase(
     userRepository, refreshTokenRepository, tokenManager, env.JWT_REFRESH_TOKEN_EXPIRY_DAYS, sessionRepository, geoIpService, secureTokenService, orgRepository,
@@ -340,13 +353,13 @@ export function createContainer(env: Env): Container {
   const linkSocialAccountUC = new LinkSocialAccountUseCase(userRepository, socialRegistry);
   const unlinkSocialAccountUC = new UnlinkSocialAccountUseCase(userRepository);
 
-  const applicationRegistry = new EnvApplicationRegistry({
+  const applicationRegistry = new LayeredApplicationRegistry(configSnapshot, new EnvApplicationRegistry({
     applications: env.AUTH_APPLICATIONS ?? {},
     legacyAppUrls: env.AUTH_APP_URLS,
     defaultAppUrl: env.APP_URL,
     defaultFromAddress: env.EMAIL_FROM_ADDRESS,
     defaultProductName: env.APP_PRODUCT_NAME,
-  });
+  }));
   // Organization use cases
   const createOrganizationUC = new CreateOrganizationUseCase(orgRepository);
   const listUserOrganizationsUC = new ListUserOrganizationsUseCase(orgRepository);
@@ -531,6 +544,8 @@ export function createContainer(env: Env): Container {
     mfaController,
     onboardingController: new OnboardingController(completeOnboardingUC),
     productRegistry,
+    adminConfigRepository,
+    configSnapshot,
     orgRepository,
     completeOnboardingUseCase: completeOnboardingUC,
     authMiddleware,

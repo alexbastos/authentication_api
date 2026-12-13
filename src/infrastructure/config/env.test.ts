@@ -576,3 +576,30 @@ describe("parseEnv service token settings", () => {
 		expect(parseEnv({ ...base, SERVICE_TOKEN_TTL_SECONDS: value }).success).toBe(true);
 	});
 });
+
+describe("parseEnv application config source", () => {
+	it("defaults", () => {
+		const r = parseEnv(base);
+		expect(r.success && r.data.APPLICATION_CONFIG_SOURCE).toBe("database");
+		expect(r.success && r.data.APPLICATION_CONFIG_REFRESH_SECONDS).toBe(30);
+		expect(r.success && r.data.EMAIL_ALLOWED_SENDER_DOMAINS).toEqual([]);
+	});
+
+	it("accepts env source", () => {
+		const r = parseEnv({ ...base, APPLICATION_CONFIG_SOURCE: "env" });
+		expect(r.success && r.data.APPLICATION_CONFIG_SOURCE).toBe("env");
+		expect(parseEnv({ ...base, APPLICATION_CONFIG_SOURCE: "file" }).success).toBe(false);
+	});
+
+	it("env_rejects_refresh_seconds_out_of_range", () => {
+		expect(parseEnv({ ...base, APPLICATION_CONFIG_REFRESH_SECONDS: "4" }).success).toBe(false);
+		expect(parseEnv({ ...base, APPLICATION_CONFIG_REFRESH_SECONDS: "301" }).success).toBe(false);
+		const ok = parseEnv({ ...base, APPLICATION_CONFIG_REFRESH_SECONDS: "5" });
+		expect(ok.success && ok.data.APPLICATION_CONFIG_REFRESH_SECONDS).toBe(5);
+	});
+
+	it("parses sender domains lowercased and trimmed", () => {
+		const r = parseEnv({ ...base, EMAIL_ALLOWED_SENDER_DOMAINS: " Foo.com, bar.org ,," });
+		expect(r.success && r.data.EMAIL_ALLOWED_SENDER_DOMAINS).toEqual(["foo.com", "bar.org"]);
+	});
+});
