@@ -189,6 +189,7 @@ describe("POST /oauth/token client_credentials contract", () => {
 		});
 		expect(res.headers["cache-control"]).toContain("no-store");
 		expect(res.headers.pragma).toBe("no-cache");
+		expect(res.json().audience).toBeUndefined();
 		expect(res.json().refresh_token).toBeUndefined();
 		expect(res.json().id_token).toBeUndefined();
 	});
@@ -244,5 +245,53 @@ describe("POST /oauth/token client_credentials contract", () => {
 			headers: { authorization: `Bearer ${issued.json().access_token}` },
 		});
 		expect(res.statusCode).toBe(401);
+	});
+});
+
+describe("OAuthController client_credentials issuance log", () => {
+	it("logs clientId, audience and scopes but never the secret or token", async () => {
+		const clientCredentialsUC = {
+			execute: vi.fn(async () => ({
+				access_token: "tok-secret",
+				token_type: "Bearer",
+				expires_in: 300,
+				scope: "billing:read:vetorthoplan",
+				audience: "billing-api",
+			})),
+		};
+		const controller = new OAuthController(
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			clientCredentialsUC as never,
+		);
+		const info = vi.fn();
+		const send = vi.fn();
+		const reply = {
+			header: vi.fn(),
+			status: vi.fn(() => ({ send })),
+		};
+		await controller.token(
+			{
+				body: { grant_type: "client_credentials" },
+				headers: {
+					authorization: `Basic ${Buffer.from("svc-1:pw-secret").toString("base64")}`,
+				},
+				log: { info },
+			} as never,
+			reply as never,
+		);
+		expect(info).toHaveBeenCalledWith(
+			{
+				clientId: "svc-1",
+				audience: "billing-api",
+				scopes: ["billing:read:vetorthoplan"],
+			},
+			"oauth_client_credentials_issued",
+		);
+		expect(JSON.stringify(info.mock.calls)).not.toContain("pw-secret");
+		expect(JSON.stringify(info.mock.calls)).not.toContain("tok-secret");
+		expect(send.mock.calls[0][0]).not.toHaveProperty("audience");
 	});
 });

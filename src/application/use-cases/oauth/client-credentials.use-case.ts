@@ -18,6 +18,8 @@ export interface ClientCredentialsOutput {
   token_type: 'Bearer';
   expires_in: number;
   scope: string;
+  /** Internal only (for audit logging); controllers must not send it to clients. */
+  audience: string;
 }
 
 export class ClientCredentialsUseCase {
@@ -79,6 +81,7 @@ export class ClientCredentialsUseCase {
       token_type: 'Bearer',
       expires_in: expiresIn,
       scope: scopes.join(' '),
+      audience: clientApp.serviceAudience,
     };
   }
 

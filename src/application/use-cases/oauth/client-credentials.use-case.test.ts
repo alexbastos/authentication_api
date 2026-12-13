@@ -68,6 +68,7 @@ describe("ClientCredentialsUseCase", () => {
 			token_type: "Bearer",
 			expires_in: 300,
 			scope: SCOPES.join(" "),
+			audience: "billing-api",
 		});
 	});
 

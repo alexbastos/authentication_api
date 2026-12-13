@@ -94,7 +94,7 @@ export class OAuthController {
         throw new InvalidOAuthClientError();
       }
       const serviceClientId = basicCredentials?.clientId ?? client_id ?? '';
-      const serviceResult = await this.clientCredentialsUC.execute({
+      const { audience, ...serviceResult } = await this.clientCredentialsUC.execute({
         clientId: serviceClientId,
         clientSecret: basicCredentials?.clientSecret ?? client_secret,
         clientAuthMethod: basicCredentials ? 'basic' : client_secret ? 'post' : 'none',
@@ -103,6 +103,7 @@ export class OAuthController {
       request.log.info(
         {
           clientId: serviceClientId,
+          audience,
           scopes: serviceResult.scope.split(' '),
         },
         'oauth_client_credentials_issued',
