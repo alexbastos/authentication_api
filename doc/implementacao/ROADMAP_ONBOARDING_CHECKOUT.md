@@ -13,7 +13,7 @@ Legenda: `[ ]` pendente · `[~]` em andamento · `[x]` concluído · `[!]` bloqu
 | E4. Serviço de cobrança | `billing_api` (novo) | [Plano E4](../../docs/superpowers/plans/2026-12-12-etapa-4-servico-de-cobranca.md) | `[~]` |
 | E5. Acesso comercial na API do produto | API clínica | [Plano E5](../../docs/superpowers/plans/2026-12-12-etapa-5-acesso-comercial.md) | `[~]` |
 | E6. Painel e segundo software | `authentication_api` + painel | [Plano E6.1](../../docs/superpowers/plans/2026-12-13-etapa-6-1-configuracao-administrativa.md) | `[~]` |
-| E7. Piloto e expansão | todos | runbook do piloto | `[ ]` |
+| E7. Piloto e expansão | todos | [Runbook do piloto](RUNBOOK_PILOTO.md) · [Plano E7](../../docs/superpowers/plans/2026-12-13-etapa-7-piloto.md) | `[~]` |
 
 Dependências: E1 → E2 → E3. E0 vem antes de qualquer deploy em homologação. E4 pode começar depois que o contrato de E3 estiver fechado; E3 não precisa estar em produção. E5 depende de E4. E6 pode correr em paralelo com E4/E5.
 
@@ -205,7 +205,11 @@ Registro: _(PRs, saídas, datas)_ — Código concluído; portão pendente de sp
 
 ## E7. Piloto
 
-- [ ] Flags independentes: onboarding, vendas, bloqueio comercial
+- [x] Flags independentes: onboarding, vendas, bloqueio comercial
+  - Evidência (branch `features/checkout_onbording_E7` nos três repositórios): `authentication_api` `17c692a` (`ONBOARDING_ENABLED`); `billing_api` `d5e52aa`, `22b8e23` (`SALES_SCOPE`, `SALES_PILOT_ORGANIZATION_IDS`); `orthovetia_backend` `b160425`, `0e847dc` (`COMMERCIAL_ENFORCE_SCOPE`, `COMMERCIAL_PILOT_ORGANIZATION_IDS`). Matriz de controles na seção 2 do [runbook](RUNBOOK_PILOTO.md).
 - [ ] Compra real controlada conciliada
+  - Roteiro: seções 4 e 4.1 do [runbook](RUNBOOK_PILOTO.md); depende do deploy (E0 pausada).
 - [ ] Ensaio de pausa de vendas e de retorno do bloqueio ao modo observação
+  - Roteiro: seções 5 e 6 do [runbook](RUNBOOK_PILOTO.md).
 - [ ] Primeira renovação real acompanhada
+  - Roteiro: seção 7 do [runbook](RUNBOOK_PILOTO.md).
